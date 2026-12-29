@@ -166,7 +166,7 @@ export default function RatingControl({
 
   if (score !== undefined) {
     return (
-      <div className="rating-control">
+      <div className="rating-control rating-control-scored">
         <button
           type="button"
           className="score-display-button"
@@ -175,6 +175,15 @@ export default function RatingControl({
           title="Edit score"
         >
           <span className="score-display">{score}</span>
+          <span className="score-edit-hint">Edit</span>
+        </button>
+        <button
+          type="button"
+          className="small-button small-button-quiet"
+          onClick={handleRemove}
+          aria-label={`Remove rating for ${songTitle}`}
+        >
+          Remove
         </button>
       </div>
     );

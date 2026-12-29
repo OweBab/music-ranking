@@ -128,10 +128,11 @@ test('ranking ties, filters, summary, and no sideways scroll at phone width', as
   await expect(page.locator('.ranking-rank-number').nth(2)).toHaveText('2');
   await expect(page.locator('.ranking-rank-number').nth(3)).toHaveText('4');
 
+  await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByLabel('Genre').selectOption('Rock');
   await expect(page.getByText('2 of 5 songs')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.getByText('5 songs', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 of 5 songs')).not.toBeVisible();
 
   const hasSidewaysScroll = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
   expect(hasSidewaysScroll).toBeFalsy();

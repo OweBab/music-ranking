@@ -86,6 +86,7 @@ function App() {
   const [filters, setFilters] = useState<RankingFilters>(DEFAULT_FILTERS);
   const [sortOption, setSortOption] = useState<SortOption>('score');
   const [exportOpen, setExportOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [skipStore, setSkipStore] = useState<SkipStore>(createEmptySkipStore());
   const [discoverState, setDiscoverState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; suggestions: DiscoverSuggestion[]; message: string | null }>({ status: 'idle', suggestions: [], message: null });
 
@@ -533,47 +534,6 @@ function App() {
               Discover
             </button>
           </div>
-
-          {activeTab === 'search' ? (
-            <div className="search-input-wrap">
-              <label className="search-label" htmlFor="song-search">
-                Search
-              </label>
-              <input
-                ref={inputRef}
-                id="song-search"
-                className="search-input"
-                type="search"
-                name="search"
-                placeholder="Search songs or artists"
-                autoComplete="off"
-                spellCheck={false}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
-          ) : (
-            <div className="header-actions">
-              <button type="button" className="small-button" onClick={handleDownloadBackup}>
-                Download backup
-              </button>
-              <button type="button" className="small-button" onClick={handleRestoreClick}>
-                Restore backup
-              </button>
-              <input
-                ref={restoreInputRef}
-                className="file-input-hidden"
-                type="file"
-                accept="application/json,.json"
-                aria-label="Restore backup file"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  void handleRestoreFile(file);
-                  event.target.value = '';
-                }}
-              />
-            </div>
-          )}
         </div>
       </header>
 
@@ -598,6 +558,26 @@ function App() {
 
         {activeTab === 'search' ? (
           <div aria-live="polite">
+            <div className="search-page-header">
+              <label className="search-label" htmlFor="song-search">
+                Search
+              </label>
+              <div className="search-input-wrap search-input-wrap-page">
+                <input
+                  ref={inputRef}
+                  id="song-search"
+                  className="search-input"
+                  type="search"
+                  name="search"
+                  placeholder="Search songs or artists"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+            </div>
+
             {showIdle && (
               <div className="state-block">
                 <p className="state-title">Search for a song to begin.</p>
@@ -678,60 +658,71 @@ function App() {
                   </p>
                 </div>
 
-                <div className="ranking-controls">
-                  <label className="filter-field">
-                    <span className="filter-label">Genre</span>
-                    <select className="filter-select" value={filters.genre} onChange={(e) => setFilters((f) => ({ ...f, genre: e.target.value }))}>
-                      <option value="all">All genres</option>
-                      {filterOptions.genres.map((genre) => (
-                        <option key={genre} value={genre}>{genre}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="filter-field">
-                    <span className="filter-label">Artist</span>
-                    <select className="filter-select" value={filters.artist} onChange={(e) => setFilters((f) => ({ ...f, artist: e.target.value }))}>
-                      <option value="all">All artists</option>
-                      {filterOptions.artists.map((artist) => (
-                        <option key={artist} value={artist}>{artist}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="filter-field">
-                    <span className="filter-label">Decade</span>
-                    <select className="filter-select" value={filters.decade} onChange={(e) => setFilters((f) => ({ ...f, decade: e.target.value }))}>
-                      <option value="all">All decades</option>
-                      {filterOptions.decades.map((decade) => (
-                        <option key={decade} value={decade}>{decade}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="filter-field">
-                    <span className="filter-label">Sort</span>
-                    <select className="filter-select" value={sortOption} onChange={(e) => setSortOption(e.target.value as SortOption)}>
-                      <option value="score">Score</option>
-                      <option value="recent">Recently rated</option>
-                      <option value="title">Title</option>
-                      <option value="artist">Artist</option>
-                      <option value="year">Year</option>
-                    </select>
-                  </label>
-                  <label className="filter-field filter-field-search">
-                    <span className="filter-label">Search within rated</span>
-                    <input
-                      className="filter-input"
-                      type="search"
-                      value={filters.query}
-                      onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-                      placeholder="Title, artist, album"
-                    />
-                  </label>
+                <div className="ranking-controls-wrap">
+                  <button
+                    type="button"
+                    className="small-button filters-toggle"
+                    onClick={() => setFiltersOpen((value) => !value)}
+                    aria-expanded={filtersOpen}
+                    aria-controls="ranking-filters"
+                  >
+                    {filtersOpen ? 'Hide filters' : 'Filters'}
+                  </button>
+                  <div id="ranking-filters" className={`ranking-controls${filtersOpen ? ' is-open' : ''}`}>
+                    <label className="filter-field">
+                      <span className="filter-label">Genre</span>
+                      <select className="filter-select" value={filters.genre} onChange={(e) => setFilters((f) => ({ ...f, genre: e.target.value }))}>
+                        <option value="all">All genres</option>
+                        {filterOptions.genres.map((genre) => (
+                          <option key={genre} value={genre}>{genre}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="filter-field">
+                      <span className="filter-label">Artist</span>
+                      <select className="filter-select" value={filters.artist} onChange={(e) => setFilters((f) => ({ ...f, artist: e.target.value }))}>
+                        <option value="all">All artists</option>
+                        {filterOptions.artists.map((artist) => (
+                          <option key={artist} value={artist}>{artist}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="filter-field">
+                      <span className="filter-label">Decade</span>
+                      <select className="filter-select" value={filters.decade} onChange={(e) => setFilters((f) => ({ ...f, decade: e.target.value }))}>
+                        <option value="all">All decades</option>
+                        {filterOptions.decades.map((decade) => (
+                          <option key={decade} value={decade}>{decade}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="filter-field">
+                      <span className="filter-label">Sort</span>
+                      <select className="filter-select" value={sortOption} onChange={(e) => setSortOption(e.target.value as SortOption)}>
+                        <option value="score">Score</option>
+                        <option value="recent">Recently rated</option>
+                        <option value="title">Title</option>
+                        <option value="artist">Artist</option>
+                        <option value="year">Year</option>
+                      </select>
+                    </label>
+                    <label className="filter-field filter-field-search">
+                      <span className="filter-label">Search within rated</span>
+                      <input
+                        className="filter-input"
+                        type="search"
+                        value={filters.query}
+                        onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+                        placeholder="Title, artist, album"
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <div className="ranking-meta-row">
-                  <p className="results-count">
-                    {filtersActive ? `${filteredCount} of ${ratedCount} songs` : `${ratedCount} ${ratedCount === 1 ? 'song' : 'songs'}`}
-                  </p>
+                  {filtersActive ? (
+                    <p className="results-count">{filteredCount} of {ratedCount} songs</p>
+                  ) : <span aria-hidden="true" />}
                   <div className="ranking-meta-actions">
                     {filtersActive ? (
                       <button type="button" className="small-button small-button-muted" onClick={() => setFilters(DEFAULT_FILTERS)}>
@@ -826,6 +817,30 @@ function App() {
                 )}
               </div>
             )}
+
+            <div className="ranking-footer">
+              <p className="ranking-footer-label">Backup</p>
+              <div className="ranking-footer-actions">
+                <button type="button" className="small-button small-button-quiet" onClick={handleDownloadBackup}>
+                  Download backup
+                </button>
+                <button type="button" className="small-button small-button-quiet" onClick={handleRestoreClick}>
+                  Restore backup
+                </button>
+                <input
+                  ref={restoreInputRef}
+                  className="file-input-hidden"
+                  type="file"
+                  accept="application/json,.json"
+                  aria-label="Restore backup file"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    void handleRestoreFile(file);
+                    event.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
           </div>
         ) : (
           <div aria-live="polite">
@@ -834,9 +849,11 @@ function App() {
                 <p className="ranking-summary">Suggestions based on your scores.</p>
                 <p className="state-note">Rate songs you like, or skip ones you do not want suggested again.</p>
               </div>
-              <button type="button" className="small-button" onClick={() => { void handleGenerateDiscover(); }} disabled={discoverState.status === 'loading'}>
-                {discoverState.status === 'loading' ? 'Loading...' : 'New batch'}
-              </button>
+              {discoverState.suggestions.length > 0 || discoverState.status === 'ready' ? (
+                <button type="button" className="small-button" onClick={() => { void handleGenerateDiscover(); }} disabled={discoverState.status === 'loading'}>
+                  {discoverState.status === 'loading' ? 'Loading...' : 'New batch'}
+                </button>
+              ) : null}
             </div>
 
             {ratedCount < 5 ? (
@@ -846,9 +863,22 @@ function App() {
               </div>
             ) : null}
 
+            {ratedCount >= 5 && discoverState.status === 'idle' && !discoverState.message ? (
+              <div className="state-block">
+                <p className="state-title">Ready to find suggestions.</p>
+                <p className="state-note">Use your ratings to build a new batch of songs.</p>
+                <button type="button" className="retry-button" onClick={() => { void handleGenerateDiscover(); }}>
+                  New batch
+                </button>
+              </div>
+            ) : null}
+
             {ratedCount >= 5 && discoverState.status === 'idle' && discoverState.message ? (
               <div className="state-block">
                 <p className="state-title">{discoverState.message}</p>
+                <button type="button" className="retry-button" onClick={() => { void handleGenerateDiscover(); }}>
+                  Try again
+                </button>
               </div>
             ) : null}
 
