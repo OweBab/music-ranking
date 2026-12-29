@@ -3,6 +3,8 @@ import SongRow from './components/SongRow.tsx';
 import RankingRow from './components/RankingRow.tsx';
 import ExportPanel from './components/ExportPanel.tsx';
 import RatingControl from './components/RatingControl.tsx';
+import ScaleView from './components/ScaleView.tsx';
+import NowPlayingBar from './components/NowPlayingBar.tsx';
 import { normalizeQuery, searchSongs } from './lib/itunes.ts';
 import {
   createEmptyStore,
@@ -81,12 +83,15 @@ function App() {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [storageBlocked, setStorageBlocked] = useState(false);
   const [lastRemoved, setLastRemoved] = useState<RatedSong | null>(null);
+  const [lastScoreChange, setLastScoreChange] = useState<{ songId: number; previousScore: number; title: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [filters, setFilters] = useState<RankingFilters>(DEFAULT_FILTERS);
   const [sortOption, setSortOption] = useState<SortOption>('score');
   const [exportOpen, setExportOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [rankingView, setRankingView] = useState<'scale' | 'list'>('scale');
+  const [selectedSongId, setSelectedSongId] = useState<number | null>(null);
   const [skipStore, setSkipStore] = useState<SkipStore>(createEmptySkipStore());
   const [discoverState, setDiscoverState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; suggestions: DiscoverSuggestion[]; message: string | null }>({ status: 'idle', suggestions: [], message: null });
 
@@ -266,6 +271,7 @@ function App() {
       return { ok: false, error: 'Saving is unavailable because the existing ratings data could not be read.' };
     }
 
+    const previous = ratingsStore.ratings[String(song.id)];
     const result = upsertRating(ratingsStore, song, score);
     if (!result.ok) {
       return result;
@@ -273,7 +279,13 @@ function App() {
 
     setRatingsStore(result.store);
     setLastRemoved(null);
-    setNotice(null);
+    if (previous && previous.score !== score) {
+      setLastScoreChange({ songId: song.id, previousScore: previous.score, title: song.title });
+      setNotice(`Updated "${song.title}" to ${score}.`);
+    } else {
+      setLastScoreChange(null);
+      setNotice(null);
+    }
     setDiscoverState((prev) => ({ ...prev, suggestions: prev.suggestions.filter((s) => s.song.id !== song.id) }));
     return { ok: true };
   };
@@ -295,29 +307,50 @@ function App() {
 
     setRatingsStore(result.store);
     setLastRemoved(existing);
+    setLastScoreChange(null);
     setNotice(`Removed "${existing.song.title}".`);
     return { ok: true };
   };
 
-  const handleUndoRemove = (): void => {
-    if (!lastRemoved || storageBlocked) {
+  const handleUndo = (): void => {
+    if (storageBlocked) return;
+    if (lastRemoved) {
+      const nextStore: RatingsStore = {
+        version: 1,
+        ratings: {
+          ...ratingsStore.ratings,
+          [String(lastRemoved.song.id)]: lastRemoved,
+        },
+      };
+      const result = saveRatingsStore(nextStore);
+      if (!result.ok) {
+        setNotice(result.error);
+        return;
+      }
+      setRatingsStore(result.store);
+      setNotice(`Restored "${lastRemoved.song.title}".`);
+      setLastRemoved(null);
       return;
     }
-    const nextStore: RatingsStore = {
-      version: 1,
-      ratings: {
-        ...ratingsStore.ratings,
-        [String(lastRemoved.song.id)]: lastRemoved,
-      },
-    };
-    const result = saveRatingsStore(nextStore);
-    if (!result.ok) {
-      setNotice(result.error);
-      return;
+    if (lastScoreChange) {
+      const existing = ratingsStore.ratings[String(lastScoreChange.songId)];
+      if (!existing) return;
+      const nextStore: RatingsStore = {
+        version: 1,
+        ratings: {
+          ...ratingsStore.ratings,
+          [String(lastScoreChange.songId)]: { ...existing, score: lastScoreChange.previousScore, updatedAt: new Date().toISOString() },
+        },
+      };
+      const result = saveRatingsStore(nextStore);
+      if (!result.ok) {
+        setNotice(result.error);
+        return;
+      }
+      setRatingsStore(result.store);
+      setNotice(`Restored "${lastScoreChange.title}" to ${lastScoreChange.previousScore}.`);
+      setLastScoreChange(null);
     }
-    setRatingsStore(result.store);
-    setNotice(`Restored "${lastRemoved.song.title}".`);
-    setLastRemoved(null);
   };
 
   const handleDownloadBackup = () => {
@@ -498,6 +531,15 @@ function App() {
   const ratedCount = allRatedSongs.length;
   const filteredCount = filteredOverall.length;
   const filtersActive = hasActiveFilters(filters);
+  const activeSongResolved = (() => {
+    if (activeSongId === null) return null;
+    const rated = allRatedSongs.find((r) => r.song.id === activeSongId)?.song;
+    if (rated) return rated;
+    if (searchState.status === 'success') return searchState.songs.find((s) => s.id === activeSongId) ?? null;
+    const discover = discoverState.suggestions.find((s) => s.song.id === activeSongId)?.song;
+    return discover ?? null;
+  })();
+  const selectedRated = selectedSongId !== null ? ratingsStore.ratings[String(selectedSongId)] ?? null : null;
 
   return (
     <div className="app">
@@ -548,8 +590,8 @@ function App() {
         {notice ? (
           <div className="inline-notice" role="status" aria-live="polite">
             <p className="inline-notice-text">{notice}</p>
-            {lastRemoved ? (
-              <button type="button" className="small-button small-button-muted" onClick={handleUndoRemove}>
+            {(lastRemoved || lastScoreChange) ? (
+              <button type="button" className="small-button small-button-muted" onClick={handleUndo}>
                 Undo
               </button>
             ) : null}
@@ -729,6 +771,10 @@ function App() {
                         Clear filters
                       </button>
                     ) : null}
+                    <div className="view-toggle" role="group" aria-label="Ranking view">
+                      <button type="button" className={`small-button${rankingView === 'scale' ? ' is-selected' : ''}`} aria-pressed={rankingView === 'scale'} onClick={() => setRankingView('scale')}>Scale</button>
+                      <button type="button" className={`small-button${rankingView === 'list' ? ' is-selected' : ''}`} aria-pressed={rankingView === 'list'} onClick={() => setRankingView('list')}>List</button>
+                    </div>
                     <button
                       type="button"
                       className="small-button"
@@ -755,6 +801,57 @@ function App() {
                 {displayedRanking.length === 0 ? (
                   <div className="state-block">
                     <p className="state-title">No songs match these filters.</p>
+                  </div>
+                ) : rankingView === 'scale' ? (
+                  <div className="scale-layout">
+                    <div className="scale-layout-main">
+                      <ScaleView
+                        entries={displayedRanking.map((e) => ({ song: e.ratedSong.song, score: e.ratedSong.score }))}
+                        selectedSongId={selectedSongId}
+                        onSelect={(id) => setSelectedSongId(id)}
+                        onSaveScore={handleSaveScore}
+                      />
+                    </div>
+                    {selectedRated ? (
+                      <aside className="scale-panel" aria-label="Selected song">
+                        <div className="scale-panel-header">
+                          <p className="scale-panel-label">Selected</p>
+                          <button type="button" className="small-button small-button-quiet" onClick={() => setSelectedSongId(null)}>Close</button>
+                        </div>
+                        {selectedRated.song.artworkUrl ? (
+                          <img className="scale-panel-art" src={selectedRated.song.artworkUrl} alt="" />
+                        ) : <div className="scale-panel-art scale-panel-art-empty" aria-hidden="true" />}
+                        <p className="scale-panel-title">{selectedRated.song.title}</p>
+                        <p className="scale-panel-artist">{selectedRated.song.artist}</p>
+                        <p className="song-details scale-panel-details">
+                          <span>{selectedRated.song.album}</span>
+                          {selectedRated.song.genre ? <span className="song-detail-sep" aria-hidden="true">·</span> : null}
+                          {selectedRated.song.genre ? <span>{selectedRated.song.genre}</span> : null}
+                          <span className="song-detail-sep" aria-hidden="true">·</span>
+                          <span>{selectedRated.song.year || 'Unknown year'}</span>
+                        </p>
+                        <div className="scale-panel-actions">
+                          <button
+                            type="button"
+                            className="preview-button"
+                            onClick={() => { void handleTogglePlay(selectedRated.song); }}
+                            disabled={!selectedRated.song.previewUrl}
+                            aria-label={!selectedRated.song.previewUrl ? 'Preview unavailable' : activeSongId === selectedRated.song.id && isPlaying ? `Pause preview for ${selectedRated.song.title}` : `Play preview for ${selectedRated.song.title}`}
+                            title={selectedRated.song.previewUrl ? undefined : 'No preview available for this track'}
+                          >
+                            <span className="preview-button-icon" aria-hidden="true">{activeSongId === selectedRated.song.id && isPlaying ? 'II' : '▶'}</span>
+                            <span className="preview-button-text">{!selectedRated.song.previewUrl ? 'No preview' : activeSongId === selectedRated.song.id && isPlaying ? 'Pause' : 'Play'}</span>
+                          </button>
+                          <RatingControl
+                            songTitle={selectedRated.song.title}
+                            score={selectedRated.score}
+                            storageBlocked={storageBlocked}
+                            onSave={(score) => handleSaveScore(selectedRated.song, score)}
+                            onRemove={() => handleRemoveScore(selectedRated.song.id)}
+                          />
+                        </div>
+                      </aside>
+                    ) : null}
                   </div>
                 ) : defaultView ? (
                   <div className="ranking-list">
@@ -964,8 +1061,19 @@ function App() {
           </div>
         )}
       </main>
+
+      <NowPlayingBar
+        song={activeSongResolved}
+        isPlaying={isPlaying}
+        progress={progress}
+        onTogglePlay={() => {
+          if (activeSongResolved) void handleTogglePlay(activeSongResolved);
+        }}
+      />
     </div>
   );
 }
 
 export default App;
+
+

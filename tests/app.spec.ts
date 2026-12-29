@@ -110,6 +110,7 @@ test('search, rate, edit, remove, undo, and reload persistence', async ({ page }
   await page.reload();
   await page.getByRole('tab', { name: /Ranking/ }).click();
   await expect(page.getByText('Alpha Song')).toBeVisible();
+  await page.getByRole('button', { name: 'List' }).click();
   await expect(page.getByRole('button', { name: 'Edit score 91 for Alpha Song' })).toBeVisible();
 });
 
@@ -124,6 +125,8 @@ test('ranking ties, filters, summary, and no sideways scroll at phone width', as
   await expect(page.getByText('5 songs rated')).toBeVisible();
   await expect(page.getByText(/Average 82/)).toBeVisible();
   await expect(page.getByText(/Most rated genre: Pop/)).toBeVisible();
+  // Scale is default; switch to List for rank assertions
+  await page.getByRole('button', { name: 'List' }).click();
   await expect(page.locator('.ranking-rank-number').nth(1)).toHaveText('2');
   await expect(page.locator('.ranking-rank-number').nth(2)).toHaveText('2');
   await expect(page.locator('.ranking-rank-number').nth(3)).toHaveText('4');
