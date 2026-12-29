@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import SongRow from './components/SongRow.tsx';
 import RankingRow from './components/RankingRow.tsx';
+import ExportPanel from './components/ExportPanel.tsx';
 import { normalizeQuery, searchSongs } from './lib/itunes.ts';
 import {
   createEmptyStore,
@@ -72,6 +73,7 @@ function App() {
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [filters, setFilters] = useState<RankingFilters>(DEFAULT_FILTERS);
   const [sortOption, setSortOption] = useState<SortOption>('score');
+  const [exportOpen, setExportOpen] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -236,6 +238,7 @@ function App() {
     setActiveTab(tab);
     setNotice(null);
     setRestoreNotice(null);
+    setExportOpen(false);
   };
 
   const retry = () => {
@@ -585,12 +588,34 @@ function App() {
                   <p className="results-count">
                     {filtersActive ? `${filteredCount} of ${ratedCount} songs` : `${ratedCount} ${ratedCount === 1 ? 'song' : 'songs'}`}
                   </p>
-                  {filtersActive ? (
-                    <button type="button" className="small-button small-button-muted" onClick={() => setFilters(DEFAULT_FILTERS)}>
-                      Clear filters
+                  <div className="ranking-meta-actions">
+                    {filtersActive ? (
+                      <button type="button" className="small-button small-button-muted" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                        Clear filters
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="small-button"
+                      onClick={() => setExportOpen((value) => !value)}
+                      aria-expanded={exportOpen}
+                      aria-controls="export-panel"
+                    >
+                      Export
                     </button>
-                  ) : null}
+                  </div>
                 </div>
+
+                {exportOpen ? (
+                  <div id="export-panel">
+                    <ExportPanel
+                      overallRanked={overallRanked}
+                      displayedRanking={displayedRanking}
+                      filtersActive={filtersActive}
+                      onClose={() => setExportOpen(false)}
+                    />
+                  </div>
+                ) : null}
 
                 {displayedRanking.length === 0 ? (
                   <div className="state-block">
