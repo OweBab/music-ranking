@@ -1493,8 +1493,7 @@ ul {
   padding: 0;
   border: 1px solid #cfc8bf;
   background: #ddd7cf;
-  cursor: grab;
-  touch-action: none;
+  cursor: pointer;
 }
 .shelf-item.is-big .shelf-cover-button { width: 160px; height: 160px; }
 .shelf-cover-button:hover { border-color: #8f8880; }
@@ -1557,7 +1556,7 @@ ul {
   .score-shelf-number { font-size: 1.5rem; }
   .shelf-item { width: 96px; }
   .shelf-item.is-big { width: 108px; }
-  .shelf-cover-button { width: 96px; height: 96px; touch-action: manipulation; cursor: pointer; }
+  .shelf-cover-button { width: 96px; height: 96px; cursor: pointer; }
   .shelf-item.is-big .shelf-cover-button { width: 108px; height: 108px; }
   .score-gap { padding-left: 66px; }
   .drag-hud { right: 8px; left: 8px; top: auto; bottom: 76px; }

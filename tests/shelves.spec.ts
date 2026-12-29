@@ -92,7 +92,7 @@ for (const size of [
   }
 }
 
-test('dragging a cover to another shelf changes score (real mouse sequence)', async ({ page }) => {
+test('score is changed manually (no drag-to-rate)', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.addInitScript((store) => localStorage.setItem('music-ranking.ratings', JSON.stringify(store)), makeStore(5));
   await page.goto('/');
@@ -101,20 +101,23 @@ test('dragging a cover to another shelf changes score (real mouse sequence)', as
   const source = page.locator('.shelf-item').filter({ hasText: 'Song 3' }).locator('.shelf-cover-button');
   const targetShelf = page.locator('.score-shelf[data-score-target="100"]');
   await expect(source).toBeVisible();
-  await expect(targetShelf).toBeVisible();
-
   await source.scrollIntoViewIfNeeded();
   const sBox = await source.boundingBox();
   const tBox = await targetShelf.boundingBox();
   if (!sBox || !tBox) throw new Error('missing boxes');
 
+  // Attempt drag: score should NOT change
   await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(sBox.x + sBox.width / 2 + 20, sBox.y + sBox.height / 2 - 10, { steps: 10 });
-  await page.mouse.move(tBox.x + tBox.width / 2, tBox.y + Math.min(20, tBox.height / 2), { steps: 20 });
+  await page.mouse.move(tBox.x + tBox.width / 2, tBox.y + 10, { steps: 20 });
   await page.mouse.up();
+  await expect(page.locator('.score-shelf[data-score-target="88"]').locator('.shelf-item').filter({ hasText: 'Song 3' })).toBeVisible();
 
+  // Manual edit via side panel
+  await source.click();
+  await expect(page.getByRole('button', { name: 'Edit score 88 for Song 3' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit score 88 for Song 3' }).click();
+  await page.getByLabel('Score for Song 3').fill('100');
+  await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.score-shelf[data-score-target="100"]').locator('.shelf-item').filter({ hasText: 'Song 3' })).toBeVisible();
-  await expect(page.getByText(/Updated "Song 3" to 100/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
