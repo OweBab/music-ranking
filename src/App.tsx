@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import SongRow from './components/SongRow.tsx';
+import RankingRow from './components/RankingRow.tsx';
 import { normalizeQuery, searchSongs } from './lib/itunes.ts';
 import {
   createEmptyStore,
@@ -10,6 +11,18 @@ import {
   upsertRating,
   type LoadRatingsResult,
 } from './lib/ratings.ts';
+import {
+  DEFAULT_FILTERS,
+  assignRanks,
+  filterRatedSongs,
+  getFilterOptions,
+  getRankingSummary,
+  hasActiveFilters,
+  isDefaultView,
+  sortRatedSongs,
+  type RankingFilters,
+  type SortOption,
+} from './lib/ranking.ts';
 import type { RatedSong, RatingsStore } from './types/rating.ts';
 import type { Song } from './types/song.ts';
 
@@ -19,23 +32,10 @@ type SearchState =
   | { status: 'success'; songs: Song[]; term: string }
   | { status: 'error'; message: string; term: string };
 
-type Tab = 'search' | 'my-songs';
+type Tab = 'search' | 'ranking';
 
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 500;
-
-function sortedRatedSongs(store: RatingsStore): RatedSong[] {
-  return Object.values(store.ratings).sort((a, b) => {
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    const updatedDiff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-    if (updatedDiff !== 0) {
-      return updatedDiff;
-    }
-    return a.song.title.localeCompare(b.song.title);
-  });
-}
 
 function downloadJson(filename: string, data: unknown): void {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -47,6 +47,13 @@ function downloadJson(filename: string, data: unknown): void {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function formatAverage(value: number | null): string {
+  if (value === null) {
+    return 'n/a';
+  }
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
 function App() {
@@ -63,6 +70,8 @@ function App() {
   const [lastRemoved, setLastRemoved] = useState<RatedSong | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [filters, setFilters] = useState<RankingFilters>(DEFAULT_FILTERS);
+  const [sortOption, setSortOption] = useState<SortOption>('score');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -328,8 +337,28 @@ function App() {
 
   const trimmed = query.trim();
   const showIdle = trimmed.length < MIN_QUERY_LENGTH;
-  const ratedSongs = sortedRatedSongs(ratingsStore);
-  const ratedCount = ratedSongs.length;
+  const allRatedSongs = Object.values(ratingsStore.ratings);
+  const overallRanked = assignRanks(allRatedSongs);
+  const filterOptions = getFilterOptions(allRatedSongs);
+  const defaultView = isDefaultView(filters, sortOption);
+  const filteredOverall = overallRanked.filter((entry) => filterRatedSongs([entry.ratedSong], filters).length > 0);
+  const displayedRanking = (() => {
+    if (sortOption === 'score') {
+      return filteredOverall;
+    }
+    const rankBySongId = new Map(overallRanked.map((entry) => [entry.ratedSong.song.id, entry.rank]));
+    return sortRatedSongs(
+      filteredOverall.map((entry) => entry.ratedSong),
+      sortOption,
+    ).map((ratedSong) => ({
+      ratedSong,
+      rank: rankBySongId.get(ratedSong.song.id) ?? 0,
+    }));
+  })();
+  const rankingSummary = getRankingSummary(allRatedSongs);
+  const ratedCount = allRatedSongs.length;
+  const filteredCount = filteredOverall.length;
+  const filtersActive = hasActiveFilters(filters);
 
   return (
     <div className="app">
@@ -350,11 +379,11 @@ function App() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'my-songs'}
-              className={`tab-button${activeTab === 'my-songs' ? ' is-selected' : ''}`}
-              onClick={() => switchTab('my-songs')}
+              aria-selected={activeTab === 'ranking'}
+              className={`tab-button${activeTab === 'ranking' ? ' is-selected' : ''}`}
+              onClick={() => switchTab('ranking')}
             >
-              My songs <span className="tab-count">({ratedCount})</span>
+              Ranking <span className="tab-count">({ratedCount})</span>
             </button>
           </div>
 
@@ -483,7 +512,7 @@ function App() {
         ) : (
           <div aria-live="polite">
             {restoreNotice ? <p className="inline-notice-text restore-notice" role="status">{restoreNotice}</p> : null}
-            {ratedSongs.length === 0 ? (
+            {ratedCount === 0 ? (
               <div className="state-block">
                 <p className="state-title">No rated songs yet.</p>
                 <button type="button" className="retry-button" onClick={() => switchTab('search')}>
@@ -492,29 +521,140 @@ function App() {
               </div>
             ) : (
               <div className="results">
-                <div className="results-header results-header-row">
-                  <p className="results-count">
-                    {ratedCount} rated {ratedCount === 1 ? 'song' : 'songs'}
+                <div className="results-header ranking-header">
+                  <p className="ranking-summary">
+                    {rankingSummary.count} {rankingSummary.count === 1 ? 'song' : 'songs'} rated
+                    <span className="summary-sep" aria-hidden="true">/</span>
+                    Average {formatAverage(rankingSummary.averageScore)}
+                    <span className="summary-sep" aria-hidden="true">/</span>
+                    Most rated genre: {rankingSummary.topGenre ?? 'None'}
                   </p>
                 </div>
-                <ul className="song-list" aria-label="Rated songs">
-                  {ratedSongs.map((ratedSong) => (
-                    <SongRow
-                      key={ratedSong.song.id}
-                      song={ratedSong.song}
-                      ratedSong={ratedSong}
-                      isActive={activeSongId === ratedSong.song.id}
-                      isPlaying={activeSongId === ratedSong.song.id && isPlaying}
-                      progress={activeSongId === ratedSong.song.id ? progress : 0}
-                      onTogglePlay={(nextSong) => {
-                        void handleTogglePlay(nextSong);
-                      }}
-                      onSaveScore={handleSaveScore}
-                      onRemoveScore={handleRemoveScore}
-                      storageBlocked={storageBlocked}
+
+                <div className="ranking-controls">
+                  <label className="filter-field">
+                    <span className="filter-label">Genre</span>
+                    <select className="filter-select" value={filters.genre} onChange={(e) => setFilters((f) => ({ ...f, genre: e.target.value }))}>
+                      <option value="all">All genres</option>
+                      {filterOptions.genres.map((genre) => (
+                        <option key={genre} value={genre}>{genre}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span className="filter-label">Artist</span>
+                    <select className="filter-select" value={filters.artist} onChange={(e) => setFilters((f) => ({ ...f, artist: e.target.value }))}>
+                      <option value="all">All artists</option>
+                      {filterOptions.artists.map((artist) => (
+                        <option key={artist} value={artist}>{artist}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span className="filter-label">Decade</span>
+                    <select className="filter-select" value={filters.decade} onChange={(e) => setFilters((f) => ({ ...f, decade: e.target.value }))}>
+                      <option value="all">All decades</option>
+                      {filterOptions.decades.map((decade) => (
+                        <option key={decade} value={decade}>{decade}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span className="filter-label">Sort</span>
+                    <select className="filter-select" value={sortOption} onChange={(e) => setSortOption(e.target.value as SortOption)}>
+                      <option value="score">Score</option>
+                      <option value="recent">Recently rated</option>
+                      <option value="title">Title</option>
+                      <option value="artist">Artist</option>
+                      <option value="year">Year</option>
+                    </select>
+                  </label>
+                  <label className="filter-field filter-field-search">
+                    <span className="filter-label">Search within rated</span>
+                    <input
+                      className="filter-input"
+                      type="search"
+                      value={filters.query}
+                      onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+                      placeholder="Title, artist, album"
                     />
-                  ))}
-                </ul>
+                  </label>
+                </div>
+
+                <div className="ranking-meta-row">
+                  <p className="results-count">
+                    {filtersActive ? `${filteredCount} of ${ratedCount} songs` : `${ratedCount} ${ratedCount === 1 ? 'song' : 'songs'}`}
+                  </p>
+                  {filtersActive ? (
+                    <button type="button" className="small-button small-button-muted" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                      Clear filters
+                    </button>
+                  ) : null}
+                </div>
+
+                {displayedRanking.length === 0 ? (
+                  <div className="state-block">
+                    <p className="state-title">No songs match these filters.</p>
+                  </div>
+                ) : defaultView ? (
+                  <div className="ranking-list">
+                    <ol className="feature-list" aria-label="Top ranked songs">
+                      {displayedRanking.slice(0, 3).map((entry, index) => (
+                        <RankingRow
+                          key={entry.ratedSong.song.id}
+                          rank={entry.rank}
+                          ratedSong={entry.ratedSong}
+                          isActive={activeSongId === entry.ratedSong.song.id}
+                          isPlaying={activeSongId === entry.ratedSong.song.id && isPlaying}
+                          progress={activeSongId === entry.ratedSong.song.id ? progress : 0}
+                          variant="feature"
+                          lead={index === 0}
+                          onTogglePlay={(nextSong) => { void handleTogglePlay(nextSong); }}
+                          onSaveScore={handleSaveScore}
+                          onRemoveScore={handleRemoveScore}
+                          storageBlocked={storageBlocked}
+                        />
+                      ))}
+                    </ol>
+                    {displayedRanking.length > 3 ? (
+                      <ol className="ranking-compact-list" aria-label="Ranked songs">
+                        {displayedRanking.slice(3).map((entry) => (
+                          <RankingRow
+                            key={entry.ratedSong.song.id}
+                            rank={entry.rank}
+                            ratedSong={entry.ratedSong}
+                            isActive={activeSongId === entry.ratedSong.song.id}
+                            isPlaying={activeSongId === entry.ratedSong.song.id && isPlaying}
+                            progress={activeSongId === entry.ratedSong.song.id ? progress : 0}
+                            variant="compact"
+                            onTogglePlay={(nextSong) => { void handleTogglePlay(nextSong); }}
+                            onSaveScore={handleSaveScore}
+                            onRemoveScore={handleRemoveScore}
+                            storageBlocked={storageBlocked}
+                          />
+                        ))}
+                      </ol>
+                    ) : null}
+                  </div>
+                ) : (
+                  <ol className="ranking-compact-list" aria-label="Ranked songs">
+                    {displayedRanking.map((entry) => (
+                      <RankingRow
+                        key={entry.ratedSong.song.id}
+                        rank={entry.rank}
+                        ratedSong={entry.ratedSong}
+                        isActive={activeSongId === entry.ratedSong.song.id}
+                        isPlaying={activeSongId === entry.ratedSong.song.id && isPlaying}
+                        progress={activeSongId === entry.ratedSong.song.id ? progress : 0}
+                        variant="compact"
+                        onTogglePlay={(nextSong) => { void handleTogglePlay(nextSong); }}
+                        onSaveScore={handleSaveScore}
+                        onRemoveScore={handleRemoveScore}
+                        storageBlocked={storageBlocked}
+                      />
+                    ))}
+                  </ol>
+                )}
               </div>
             )}
           </div>
