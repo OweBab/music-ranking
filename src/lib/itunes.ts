@@ -1,4 +1,5 @@
 ﻿import type { Song } from '../types/song.ts';
+import { createThrottledQueue } from './throttle.ts';
 
 type ITunesResult = {
   trackId: number;
@@ -16,6 +17,7 @@ type ITunesResponse = {
 };
 
 const cache = new Map<string, Song[]>();
+const enqueueItunes = createThrottledQueue(3200);
 
 function toSong(result: ITunesResult): Song | null {
   if (
@@ -46,17 +48,7 @@ export function normalizeQuery(term: string): string {
   return term.trim().toLowerCase();
 }
 
-export async function searchSongs(term: string, signal?: AbortSignal): Promise<Song[]> {
-  const query = normalizeQuery(term);
-  if (query.length < 2) {
-    return [];
-  }
-
-  const cached = cache.get(query);
-  if (cached) {
-    return cached;
-  }
-
+async function fetchSongs(query: string, signal?: AbortSignal): Promise<Song[]> {
   const params = new URLSearchParams({
     term: query,
     media: 'music',
@@ -70,10 +62,37 @@ export async function searchSongs(term: string, signal?: AbortSignal): Promise<S
   }
 
   const data = (await response.json()) as ITunesResponse;
-  const songs = (data.results ?? [])
+  return (data.results ?? [])
     .map(toSong)
     .filter((song): song is Song => song !== null);
+}
 
+export async function searchSongs(term: string, signal?: AbortSignal): Promise<Song[]> {
+  const query = normalizeQuery(term);
+  if (query.length < 2) {
+    return [];
+  }
+
+  const cached = cache.get(query);
+  if (cached) {
+    return cached;
+  }
+
+  const songs = await fetchSongs(query, signal);
+  cache.set(query, songs);
+  return songs;
+}
+
+export async function searchSongsThrottled(term: string): Promise<Song[]> {
+  const query = normalizeQuery(term);
+  if (query.length < 2) {
+    return [];
+  }
+  const cached = cache.get(query);
+  if (cached) {
+    return cached;
+  }
+  const songs = await enqueueItunes(() => fetchSongs(query));
   cache.set(query, songs);
   return songs;
 }

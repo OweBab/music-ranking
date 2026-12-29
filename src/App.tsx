@@ -2,6 +2,7 @@
 import SongRow from './components/SongRow.tsx';
 import RankingRow from './components/RankingRow.tsx';
 import ExportPanel from './components/ExportPanel.tsx';
+import RatingControl from './components/RatingControl.tsx';
 import { normalizeQuery, searchSongs } from './lib/itunes.ts';
 import {
   createEmptyStore,
@@ -12,6 +13,11 @@ import {
   upsertRating,
   type LoadRatingsResult,
 } from './lib/ratings.ts';
+import { addSkip, createEmptySkipStore, loadSkips, mergeSkipStores, saveSkips } from './lib/skips.ts';
+import { createBackupPayload, parseBackupPayload } from './lib/backup.ts';
+import { buildReason, buildSeedArtists, getNegativeArtistNames, getPositiveSeeds, isBlockedSuggestion, pickBatch, scoreCandidate, titleArtistMatch, type DiscoverCandidate } from './lib/discover.ts';
+import { getArtistRelated, getArtistTopTracks, searchArtist } from './lib/deezer.ts';
+import { searchSongsThrottled } from './lib/itunes.ts';
 import {
   DEFAULT_FILTERS,
   assignRanks,
@@ -25,6 +31,7 @@ import {
   type SortOption,
 } from './lib/ranking.ts';
 import type { RatedSong, RatingsStore } from './types/rating.ts';
+import type { SkipStore } from './types/skip.ts';
 import type { Song } from './types/song.ts';
 
 type SearchState =
@@ -33,7 +40,12 @@ type SearchState =
   | { status: 'success'; songs: Song[]; term: string }
   | { status: 'error'; message: string; term: string };
 
-type Tab = 'search' | 'ranking';
+type Tab = 'search' | 'ranking' | 'discover';
+
+type DiscoverSuggestion = {
+  song: Song;
+  reason: string;
+};
 
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 500;
@@ -74,6 +86,8 @@ function App() {
   const [filters, setFilters] = useState<RankingFilters>(DEFAULT_FILTERS);
   const [sortOption, setSortOption] = useState<SortOption>('score');
   const [exportOpen, setExportOpen] = useState(false);
+  const [skipStore, setSkipStore] = useState<SkipStore>(createEmptySkipStore());
+  const [discoverState, setDiscoverState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; suggestions: DiscoverSuggestion[]; message: string | null }>({ status: 'idle', suggestions: [], message: null });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -95,6 +109,7 @@ function App() {
       setStorageError(`${loaded.error} A copy was kept${loaded.copyKey ? ` (${loaded.copyKey}).` : '.'}`);
       setRatingsStore(createEmptyStore());
     }
+    setSkipStore(loadSkips());
   }, []);
 
   useEffect(() => {
@@ -258,6 +273,7 @@ function App() {
     setRatingsStore(result.store);
     setLastRemoved(null);
     setNotice(null);
+    setDiscoverState((prev) => ({ ...prev, suggestions: prev.suggestions.filter((s) => s.song.id !== song.id) }));
     return { ok: true };
   };
 
@@ -304,11 +320,118 @@ function App() {
   };
 
   const handleDownloadBackup = () => {
-    downloadJson('music-ranking-backup.json', ratingsStore);
+    downloadJson('music-ranking-backup.json', createBackupPayload(ratingsStore, skipStore));
   };
 
   const handleRestoreClick = () => {
     restoreInputRef.current?.click();
+  };
+
+  const handleGenerateDiscover = async () => {
+    const rated = Object.values(ratingsStore.ratings);
+    if (rated.length < 5) {
+      setDiscoverState({ status: 'idle', suggestions: [], message: 'Rate at least 5 songs to get suggestions.' });
+      return;
+    }
+
+    setDiscoverState({ status: 'loading', suggestions: [], message: null });
+    try {
+      const seeds = buildSeedArtists(rated);
+      const positiveSeeds = getPositiveSeeds(seeds);
+      const negativeArtists = getNegativeArtistNames(seeds);
+      const preferredGenres = new Set(seeds.flatMap((s) => s.genres).filter(Boolean));
+      const preferredDecades = new Set(seeds.flatMap((s) => s.decades).filter(Boolean));
+      const ratedNames = rated.map((r) => ({ title: r.song.title, artist: r.song.artist }));
+      const skippedNames = Object.values(skipStore.skips).map((s) => ({ title: s.title, artist: s.artist }));
+
+      const candidates: DiscoverCandidate[] = [];
+      const seenCandidateKeys = new Set<string>();
+
+      const addCandidate = (candidate: DiscoverCandidate) => {
+        const key = `${candidate.artist.toLowerCase()}::${candidate.title.toLowerCase()}`;
+        if (seenCandidateKeys.has(key)) return;
+        if (negativeArtists.has(candidate.artist.toLowerCase().trim())) return;
+        if (isBlockedSuggestion(candidate, ratedNames, skippedNames)) return;
+        seenCandidateKeys.add(key);
+        candidates.push(candidate);
+      };
+
+      for (const seed of positiveSeeds) {
+        const artist = await searchArtist(seed.name);
+        if (!artist) continue;
+
+        const [related, topTracks] = await Promise.all([getArtistRelated(artist.id), getArtistTopTracks(artist.id)]);
+
+        for (const track of topTracks) {
+          addCandidate({
+            title: track.title,
+            artist: seed.name,
+            reason: buildReason(seed.name, seed.score, 'favourite'),
+            score: scoreCandidate({ seedScore: seed.score, seedCount: 1, source: 'favourite', genreMatch: seed.genres.length > 0, decadeMatch: seed.decades.length > 0 }),
+            source: 'favourite',
+            seedNames: [seed.name],
+          });
+        }
+
+        for (const relatedArtist of related.slice(0, 4)) {
+          if (negativeArtists.has(relatedArtist.name.toLowerCase().trim())) continue;
+          const relatedTracks = await getArtistTopTracks(relatedArtist.id);
+          for (const track of relatedTracks.slice(0, 4)) {
+            const genreMatch = preferredGenres.size === 0 ? false : [...preferredGenres].some((g) => g.length > 0);
+            const decadeMatch = preferredDecades.size === 0 ? false : [...preferredDecades].some((d) => d.length > 0);
+            addCandidate({
+              title: track.title,
+              artist: relatedArtist.name,
+              reason: buildReason(seed.name, seed.score, 'related'),
+              score: scoreCandidate({ seedScore: seed.score, seedCount: 1, source: 'related', genreMatch, decadeMatch }),
+              source: 'related',
+              seedNames: [seed.name],
+            });
+          }
+        }
+      }
+
+      const batchCandidates = pickBatch(candidates, 20);
+      const suggestions: DiscoverSuggestion[] = [];
+
+      for (const candidate of batchCandidates) {
+        if (suggestions.length >= 10) break;
+        try {
+          const matches = await searchSongsThrottled(`${candidate.artist} ${candidate.title}`);
+          const match = matches.find((song) => titleArtistMatch(song, candidate));
+          if (!match) continue;
+          if (isBlockedSuggestion(match, ratedNames, skippedNames)) continue;
+          if (suggestions.some((s) => s.song.id === match.id || titleArtistMatch(s.song, match))) continue;
+          suggestions.push({ song: match, reason: candidate.reason });
+        } catch {
+          // Skip failed match and continue.
+        }
+      }
+
+      if (suggestions.length === 0) {
+        setDiscoverState({ status: 'error', suggestions: [], message: 'No suggestions could be matched right now. Try again.' });
+        return;
+      }
+
+      setDiscoverState({ status: 'ready', suggestions, message: null });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load suggestions.';
+      setDiscoverState({ status: 'error', suggestions: [], message });
+    }
+  };
+
+  const handleSkipSuggestion = (song: Song) => {
+    if (storageBlocked) {
+      setNotice('Saving is unavailable because the existing ratings data could not be read.');
+      return;
+    }
+    const result = addSkip(skipStore, song);
+    if (!result.ok) {
+      setNotice(result.error);
+      return;
+    }
+    setSkipStore(result.store);
+    setDiscoverState((prev) => ({ ...prev, suggestions: prev.suggestions.filter((s) => s.song.id !== song.id) }));
   };
 
   const handleRestoreFile = async (file: File | null) => {
@@ -325,12 +448,24 @@ function App() {
 
     try {
       const text = await file.text();
-      const result = restoreBackup(ratingsStore, text);
+      const parsed = parseBackupPayload(text);
+      if (!parsed.ok) {
+        setRestoreNotice(parsed.error);
+        return;
+      }
+      const result = restoreBackup(ratingsStore, JSON.stringify(parsed.ratings));
       if (!result.ok) {
         setRestoreNotice(result.error);
         return;
       }
+      const mergedSkips = mergeSkipStores(skipStore, parsed.skips);
+      const savedSkips = saveSkips(mergedSkips);
+      if (!savedSkips.ok) {
+        setRestoreNotice(savedSkips.error);
+        return;
+      }
       setRatingsStore(result.store);
+      setSkipStore(savedSkips.store);
       setLastRemoved(null);
       setRestoreNotice(`Backup restored: ${result.added} added, ${result.updated} updated, ${result.skipped} unchanged.`);
     } catch {
@@ -387,6 +522,15 @@ function App() {
               onClick={() => switchTab('ranking')}
             >
               Ranking <span className="tab-count">({ratedCount})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'discover'}
+              className={`tab-button${activeTab === 'discover' ? ' is-selected' : ''}`}
+              onClick={() => switchTab('discover')}
+            >
+              Discover
             </button>
           </div>
 
@@ -512,7 +656,7 @@ function App() {
               </div>
             )}
           </div>
-        ) : (
+        ) : activeTab === 'ranking' ? (
           <div aria-live="polite">
             {restoreNotice ? <p className="inline-notice-text restore-notice" role="status">{restoreNotice}</p> : null}
             {ratedCount === 0 ? (
@@ -682,6 +826,111 @@ function App() {
                 )}
               </div>
             )}
+          </div>
+        ) : (
+          <div aria-live="polite">
+            <div className="results-header ranking-header discover-header">
+              <div>
+                <p className="ranking-summary">Suggestions based on your scores.</p>
+                <p className="state-note">Rate songs you like, or skip ones you do not want suggested again.</p>
+              </div>
+              <button type="button" className="small-button" onClick={() => { void handleGenerateDiscover(); }} disabled={discoverState.status === 'loading'}>
+                {discoverState.status === 'loading' ? 'Loading...' : 'New batch'}
+              </button>
+            </div>
+
+            {ratedCount < 5 ? (
+              <div className="state-block">
+                <p className="state-title">Rate at least 5 songs to get suggestions.</p>
+                <p className="state-note">Discover uses your scores to find similar artists and tracks.</p>
+              </div>
+            ) : null}
+
+            {ratedCount >= 5 && discoverState.status === 'idle' && discoverState.message ? (
+              <div className="state-block">
+                <p className="state-title">{discoverState.message}</p>
+              </div>
+            ) : null}
+
+            {discoverState.status === 'loading' ? (
+              <div className="state-block">
+                <p className="state-title">Finding suggestions...</p>
+                <p className="state-note">This can take a moment while sources are checked.</p>
+              </div>
+            ) : null}
+
+            {discoverState.status === 'error' ? (
+              <div className="state-block state-block-error" role="alert">
+                <p className="state-title">Could not load suggestions.</p>
+                <p className="state-note">{discoverState.message ?? 'Try again.'}</p>
+                <button type="button" className="retry-button" onClick={() => { void handleGenerateDiscover(); }}>
+                  Try again
+                </button>
+              </div>
+            ) : null}
+
+            {discoverState.status === 'ready' && discoverState.suggestions.length === 0 ? (
+              <div className="state-block">
+                <p className="state-title">No suggestions right now.</p>
+                <p className="state-note">Try a new batch after rating more songs.</p>
+              </div>
+            ) : null}
+
+            {discoverState.suggestions.length > 0 ? (
+              <ul className="song-list" aria-label="Discover suggestions">
+                {discoverState.suggestions.map((suggestion) => (
+                  <li key={suggestion.song.id} className={`song-row discover-row${activeSongId === suggestion.song.id ? ' is-active' : ''}`}>
+                    <div className="song-artwork-wrap">
+                      {suggestion.song.artworkUrl ? (
+                        <img className="song-artwork" src={suggestion.song.artworkUrl} alt="" width={64} height={64} loading="lazy" />
+                      ) : (
+                        <div className="song-artwork song-artwork-empty" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="song-main">
+                      <div className="song-meta">
+                        <p className="song-title">{suggestion.song.title}</p>
+                        <p className="song-artist">{suggestion.song.artist}</p>
+                        <p className="song-details">
+                          <span>{suggestion.song.album}</span>
+                          {suggestion.song.genre ? <span className="song-detail-sep" aria-hidden="true">·</span> : null}
+                          {suggestion.song.genre ? <span>{suggestion.song.genre}</span> : null}
+                          <span className="song-detail-sep" aria-hidden="true">·</span>
+                          <span>{suggestion.song.year || 'Unknown year'}</span>
+                        </p>
+                        <p className="discover-reason">{suggestion.reason}</p>
+                      </div>
+                      <div className="song-actions">
+                        <button
+                          type="button"
+                          className="preview-button"
+                          onClick={() => { void handleTogglePlay(suggestion.song); }}
+                          disabled={!suggestion.song.previewUrl}
+                          aria-label={!suggestion.song.previewUrl ? 'Preview unavailable' : activeSongId === suggestion.song.id && isPlaying ? `Pause preview for ${suggestion.song.title}` : `Play preview for ${suggestion.song.title}`}
+                          title={suggestion.song.previewUrl ? undefined : 'No preview available for this track'}
+                        >
+                          <span className="preview-button-icon" aria-hidden="true">{activeSongId === suggestion.song.id && isPlaying ? 'II' : '▶'}</span>
+                          <span className="preview-button-text">{!suggestion.song.previewUrl ? 'No preview' : activeSongId === suggestion.song.id && isPlaying ? 'Pause' : 'Play'}</span>
+                        </button>
+                        <RatingControl
+                          songTitle={suggestion.song.title}
+                          score={ratingsStore.ratings[String(suggestion.song.id)]?.score}
+                          storageBlocked={storageBlocked}
+                          onSave={(score) => handleSaveScore(suggestion.song, score)}
+                          onRemove={() => handleRemoveScore(suggestion.song.id)}
+                        />
+                        <button type="button" className="small-button small-button-muted" onClick={() => handleSkipSuggestion(suggestion.song)}>
+                          Skip
+                        </button>
+                      </div>
+                    </div>
+                    <div className="song-progress" aria-hidden="true">
+                      <div className="song-progress-bar" style={{ width: `${activeSongId === suggestion.song.id ? Math.max(0, Math.min(progress, 1)) * 100 : 0}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         )}
       </main>
