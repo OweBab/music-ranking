@@ -1,18 +1,34 @@
 ﻿import type { Song } from '../types/song.ts';
+import type { RatedSong } from '../types/rating.ts';
+import RatingControl from './RatingControl.tsx';
 
 type SongRowProps = {
   song: Song;
+  ratedSong: RatedSong | undefined;
   isActive: boolean;
   isPlaying: boolean;
   progress: number;
   onTogglePlay: (song: Song) => void;
+  onSaveScore: (song: Song, score: number) => { ok: true } | { ok: false; error: string };
+  onRemoveScore: (songId: number) => { ok: true } | { ok: false; error: string };
+  storageBlocked: boolean;
 };
 
 function formatYear(year: string): string {
   return year || 'Unknown year';
 }
 
-function SongRow({ song, isActive, isPlaying, progress, onTogglePlay }: SongRowProps) {
+export default function SongRow({
+  song,
+  ratedSong,
+  isActive,
+  isPlaying,
+  progress,
+  onTogglePlay,
+  onSaveScore,
+  onRemoveScore,
+  storageBlocked,
+}: SongRowProps) {
   const hasPreview = Boolean(song.previewUrl);
   const buttonLabel = !hasPreview
     ? 'Preview unavailable'
@@ -65,6 +81,14 @@ function SongRow({ song, isActive, isPlaying, progress, onTogglePlay }: SongRowP
             </span>
             <span className="preview-button-text">{buttonText}</span>
           </button>
+
+          <RatingControl
+            songTitle={song.title}
+            score={ratedSong?.score}
+            storageBlocked={storageBlocked}
+            onSave={(score) => onSaveScore(song, score)}
+            onRemove={() => onRemoveScore(song.id)}
+          />
         </div>
       </div>
 
@@ -74,5 +98,3 @@ function SongRow({ song, isActive, isPlaying, progress, onTogglePlay }: SongRowP
     </li>
   );
 }
-
-export default SongRow;
