@@ -1374,6 +1374,7 @@ function App() {
                   }}
                 />
               </div>
+              <p className="ranking-footer-note">Scores are saved only in this browser.</p>
             </div>
           </div>
         ) : (

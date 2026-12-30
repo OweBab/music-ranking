@@ -2,6 +2,8 @@
 
 A local-first music rating app for searching songs, scoring them from 1 to 100, and building a personal ranking.
 
+Live site: https://owebab.github.io/music-ranking/
+
 This project uses the iTunes Search API and the Deezer API for music lookup/discovery. It is not affiliated with, endorsed by, or sponsored by Apple or Deezer.
 
 ## What it does
@@ -54,15 +56,10 @@ npm run format:check # Check formatting
 - Backup/restore uses a JSON file you download/upload yourself.
 - No server database is included.
 
-## API / hosting limitation
+## API / hosting notes
 
-The app calls local `/api/*` endpoints that are proxied by the Vite dev server:
-
-- `/api/search` -> iTunes Search API
-- `/api/deezer/*` -> Deezer API
-- `/api/artwork` -> Apple artwork image proxy (used for PNG export)
-
-Because of this, a static hosted build will need its own backend/proxy for those endpoints.
+- In local development, the app uses Vite dev-server proxy endpoints (`/api/search`, `/api/deezer/*`, `/api/artwork`).
+- In the static GitHub Pages build, search uses the iTunes API directly (CORS/JSONP support), Discover uses Deezer JSONP, and artwork/PNG export uses direct image loading where CORS allows. No keys or paid services are used.
 
 ## Limitations
 

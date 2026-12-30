@@ -1,4 +1,5 @@
 ﻿import { createThrottledQueue } from "./throttle.ts";
+import { fetchJsonDirect, jsonp } from "./http.ts";
 
 const DEEZER_LIMIT = 8;
 const CACHE_KEY = "music-ranking.deezer-cache.v1";
@@ -60,15 +61,20 @@ async function fetchJson<T>(path: string): Promise<T> {
   return deezerQueue(async () => {
     const cached2 = getCached<T>(path);
     if (cached2) return cached2;
-    const response = await fetch(path, {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) {
-      const err = new Error(`Deezer request failed (${response.status}).`);
-      (err as Error & { status?: number }).status = response.status;
-      throw err;
+
+    let data: T;
+    if (import.meta.env.DEV) {
+      data = await fetchJsonDirect<T>(path);
+    } else {
+      // Static hosting: use Deezer JSONP (CORS blocks direct JSON).
+      const direct = path.startsWith("/api/deezer/")
+        ? `https://api.deezer.com/${path.slice("/api/deezer/".length)}`
+        : path;
+      const sep = direct.includes("?") ? "&" : "?";
+      const url = `${direct}${sep}output=jsonp`;
+      data = await jsonp<T>(url, { timeoutMs: 10000, callbackParam: "callback" });
     }
-    const data = (await response.json()) as T;
+
     setCached(path, data);
     return data;
   });

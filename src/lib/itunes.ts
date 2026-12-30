@@ -1,4 +1,5 @@
 ﻿import { createRateLimiter } from "./throttle.ts";
+import { fetchJsonDirect, jsonp } from "./http.ts";
 import type { Song } from "../types/song.ts";
 
 export const MIN_QUERY_LENGTH = 2;
@@ -163,32 +164,31 @@ export async function searchSongs(
       limit: String(SEARCH_LIMIT),
     });
 
-    let response: Response;
-    try {
-      response = await fetch(`/api/search?${params.toString()}`, {
-        signal,
-        headers: { Accept: "application/json" },
-      });
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError")
-        throw error;
-      throw new Error(
-        "Could not reach the search service. Check your connection and try again.",
-      );
-    }
-
-    if (!response.ok) {
-      throw new ItunesApiError(
-        "The search service is unavailable right now. Please try again.",
-        response.status,
-      );
-    }
+    const devUrl = `/api/search?${params.toString()}`;
+    const directUrl = `https://itunes.apple.com/search?${params.toString()}`;
 
     let payload: unknown;
     try {
-      payload = await response.json();
-    } catch {
-      throw new Error("The search service returned an unreadable response.");
+      if (import.meta.env.DEV) {
+        payload = await fetchJsonDirect<unknown>(devUrl, signal);
+      } else {
+        try {
+          payload = await fetchJsonDirect<unknown>(directUrl, signal);
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") throw error;
+          // Fallback to JSONP for environments where CORS blocks direct fetch.
+          payload = await jsonp<unknown>(directUrl, { timeoutMs: 10000, callbackParam: "callback" });
+        }
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      if (error instanceof ItunesApiError) throw error;
+      const message = error instanceof Error ? error.message : "";
+      const status = (error as { status?: number } | null)?.status;
+      if (message.includes("Request failed")) {
+        throw new ItunesApiError("The search service is unavailable right now. Please try again.", typeof status === 'number' ? status : undefined);
+      }
+      throw new Error("Could not reach the search service. Check your connection and try again.");
     }
 
     const songs = parseSongs(payload);

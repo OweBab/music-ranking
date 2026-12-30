@@ -57,10 +57,10 @@ export async function loadArtworkImage(url: string): Promise<LoadedImage> {
   try {
     return await loadImage(url, "anonymous");
   } catch {
-    // Try proxied URL for Apple artwork hosts.
+    // Try proxied URL for Apple artwork hosts (dev proxy / local).
   }
 
-  if (isAppleArtworkUrl(url)) {
+  if (import.meta.env.DEV && isAppleArtworkUrl(url)) {
     try {
       return await loadImage(proxiedArtworkUrl(url), "anonymous");
     } catch {

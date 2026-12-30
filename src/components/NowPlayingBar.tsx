@@ -10,8 +10,10 @@ type Props = {
 
 function toProxyUrl(url: string): string {
   if (!url) return url;
-  if (url.startsWith("/api/artwork")) return url;
-  return `/api/artwork?url=${encodeURIComponent(url)}`;
+  // In dev, use the local proxy to avoid CORS/canvas taint issues.
+  // In static builds (GitHub Pages) there is no proxy; load directly.
+  if (import.meta.env.DEV) return `/api/artwork?url=${encodeURIComponent(url)}`;
+  return url;
 }
 
 function rgbToTint(r: number, g: number, b: number): string {
