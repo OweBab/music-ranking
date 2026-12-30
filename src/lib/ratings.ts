@@ -1,18 +1,17 @@
-﻿import type { Song } from '../types/song.ts';
-import type { RatedSong, RatingsStore } from '../types/rating.ts';
+﻿import type { Song } from "../types/song.ts";
+import type { RatedSong, RatingsStore } from "../types/rating.ts";
 
-export const RATINGS_STORAGE_KEY = 'music-ranking.ratings';
+export const RATINGS_STORAGE_KEY = "music-ranking.ratings";
 export const RATINGS_SCHEMA_VERSION = 1 as const;
 
-export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+export type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 export type LoadRatingsResult =
   | { ok: true; store: RatingsStore }
   | { ok: false; error: string; raw: string; copyKey: string };
 
 export type SaveRatingResult =
-  | { ok: true; store: RatingsStore }
-  | { ok: false; error: string };
+  { ok: true; store: RatingsStore } | { ok: false; error: string };
 
 export type RestoreBackupResult =
   | {
@@ -29,7 +28,11 @@ export function createEmptyStore(): RatingsStore {
 }
 
 export function isWholeNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value);
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value)
+  );
 }
 
 export function isValidScore(value: unknown): value is number {
@@ -38,7 +41,7 @@ export function isValidScore(value: unknown): value is number {
 
 export function parseScoreInput(input: string): number | null {
   const trimmed = input.trim();
-  if (trimmed === '' || !/^\d+$/.test(trimmed)) {
+  if (trimmed === "" || !/^\d+$/.test(trimmed)) {
     return null;
   }
   const value = Number(trimmed);
@@ -49,11 +52,11 @@ export function parseScoreInput(input: string): number | null {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {
-  return typeof value === 'string';
+  return typeof value === "string";
 }
 
 function isSong(value: unknown): value is Song {
@@ -87,7 +90,11 @@ function isRatedSong(value: unknown): value is RatedSong {
 }
 
 function isRatingsStore(value: unknown): value is RatingsStore {
-  if (!isRecord(value) || value.version !== RATINGS_SCHEMA_VERSION || !isRecord(value.ratings)) {
+  if (
+    !isRecord(value) ||
+    value.version !== RATINGS_SCHEMA_VERSION ||
+    !isRecord(value.ratings)
+  ) {
     return false;
   }
 
@@ -103,8 +110,8 @@ function getStorage(storage?: StorageLike): StorageLike {
   if (storage) {
     return storage;
   }
-  if (typeof localStorage === 'undefined') {
-    throw new Error('localStorage is not available.');
+  if (typeof localStorage === "undefined") {
+    throw new Error("localStorage is not available.");
   }
   return localStorage;
 }
@@ -138,7 +145,8 @@ export function loadRatings(storage?: StorageLike): LoadRatingsResult {
     const copyKey = copyUnreadableData(raw, activeStorage);
     return {
       ok: false,
-      error: 'Saved ratings could not be read. Your existing data was left untouched.',
+      error:
+        "Saved ratings could not be read. Your existing data was left untouched.",
       raw,
       copyKey,
     };
@@ -148,7 +156,8 @@ export function loadRatings(storage?: StorageLike): LoadRatingsResult {
     const copyKey = copyUnreadableData(raw, activeStorage);
     return {
       ok: false,
-      error: 'Saved ratings could not be read. Your existing data was left untouched.',
+      error:
+        "Saved ratings could not be read. Your existing data was left untouched.",
       raw,
       copyKey,
     };
@@ -157,7 +166,10 @@ export function loadRatings(storage?: StorageLike): LoadRatingsResult {
   return { ok: true, store: parsed };
 }
 
-export function saveRatingsStore(store: RatingsStore, storage?: StorageLike): SaveRatingResult {
+export function saveRatingsStore(
+  store: RatingsStore,
+  storage?: StorageLike,
+): SaveRatingResult {
   const activeStorage = getStorage(storage);
   try {
     activeStorage.setItem(RATINGS_STORAGE_KEY, JSON.stringify(store));
@@ -165,7 +177,7 @@ export function saveRatingsStore(store: RatingsStore, storage?: StorageLike): Sa
   } catch {
     return {
       ok: false,
-      error: 'Could not save changes. Your previous ratings are still kept.',
+      error: "Could not save changes. Your previous ratings are still kept.",
     };
   }
 }
@@ -178,7 +190,7 @@ export function upsertRating(
   storage?: StorageLike,
 ): SaveRatingResult {
   if (!isValidScore(score)) {
-    return { ok: false, error: 'Score must be a whole number from 1 to 100.' };
+    return { ok: false, error: "Score must be a whole number from 1 to 100." };
   }
 
   const key = String(song.id);
@@ -243,16 +255,21 @@ export function createBackupPayload(store: RatingsStore): RatingsStore {
   };
 }
 
-export function parseBackupFile(text: string): { ok: true; store: RatingsStore } | { ok: false; error: string } {
+export function parseBackupFile(
+  text: string,
+): { ok: true; store: RatingsStore } | { ok: false; error: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
+    return { ok: false, error: "Backup file is not valid JSON." };
   }
 
   if (!isRatingsStore(parsed)) {
-    return { ok: false, error: 'Backup file does not match the expected ratings format.' };
+    return {
+      ok: false,
+      error: "Backup file does not match the expected ratings format.",
+    };
   }
 
   return { ok: true, store: parsed };

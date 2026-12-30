@@ -1,6 +1,6 @@
-﻿import type { Song } from '../types/song.ts';
-import type { RatedSong } from '../types/rating.ts';
-import RatingControl from './RatingControl.tsx';
+﻿import type { Song } from "../types/song.ts";
+import type { RatedSong } from "../types/rating.ts";
+import RatingControl from "./RatingControl.tsx";
 
 type SongRowProps = {
   song: Song;
@@ -9,13 +9,18 @@ type SongRowProps = {
   isPlaying: boolean;
   progress: number;
   onTogglePlay: (song: Song) => void;
-  onSaveScore: (song: Song, score: number) => { ok: true } | { ok: false; error: string };
-  onRemoveScore: (songId: number) => { ok: true } | { ok: false; error: string };
+  onSaveScore: (
+    song: Song,
+    score: number,
+  ) => { ok: true } | { ok: false; error: string };
+  onRemoveScore: (
+    songId: number,
+  ) => { ok: true } | { ok: false; error: string };
   storageBlocked: boolean;
 };
 
 function formatYear(year: string): string {
-  return year || 'Unknown year';
+  return year || "Unknown year";
 }
 
 export default function SongRow({
@@ -31,14 +36,14 @@ export default function SongRow({
 }: SongRowProps) {
   const hasPreview = Boolean(song.previewUrl);
   const buttonLabel = !hasPreview
-    ? 'Preview unavailable'
+    ? "Preview unavailable"
     : isPlaying
       ? `Pause preview for ${song.title}`
       : `Play preview for ${song.title}`;
-  const buttonText = !hasPreview ? 'No preview' : isPlaying ? 'Pause' : 'Play';
+  const buttonText = !hasPreview ? "No preview" : isPlaying ? "Pause" : "Play";
 
   return (
-    <li className={`song-row${isActive ? ' is-active' : ''}`}>
+    <li className={`song-row${isActive ? " is-active" : ""}`}>
       <div className="song-artwork-wrap">
         {song.artworkUrl ? (
           <img
@@ -60,9 +65,15 @@ export default function SongRow({
           <p className="song-artist">{song.artist}</p>
           <p className="song-details">
             <span>{song.album}</span>
-            {song.genre ? <span className="song-detail-sep" aria-hidden="true">·</span> : null}
+            {song.genre ? (
+              <span className="song-detail-sep" aria-hidden="true">
+                ·
+              </span>
+            ) : null}
             {song.genre ? <span>{song.genre}</span> : null}
-            <span className="song-detail-sep" aria-hidden="true">·</span>
+            <span className="song-detail-sep" aria-hidden="true">
+              ·
+            </span>
             <span>{formatYear(song.year)}</span>
           </p>
         </div>
@@ -74,10 +85,12 @@ export default function SongRow({
             onClick={() => onTogglePlay(song)}
             disabled={!hasPreview}
             aria-label={buttonLabel}
-            title={hasPreview ? undefined : 'No preview available for this track'}
+            title={
+              hasPreview ? undefined : "No preview available for this track"
+            }
           >
             <span className="preview-button-icon" aria-hidden="true">
-              {isPlaying ? 'II' : '▶'}
+              {isPlaying ? "II" : "▶"}
             </span>
             <span className="preview-button-text">{buttonText}</span>
           </button>
@@ -93,7 +106,10 @@ export default function SongRow({
       </div>
 
       <div className="song-progress" aria-hidden="true">
-        <div className="song-progress-bar" style={{ width: `${Math.max(0, Math.min(progress, 1)) * 100}%` }} />
+        <div
+          className="song-progress-bar"
+          style={{ width: `${Math.max(0, Math.min(progress, 1)) * 100}%` }}
+        />
       </div>
     </li>
   );

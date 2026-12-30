@@ -1,7 +1,7 @@
-﻿import { useEffect, useRef, useState } from 'react';
-import { buildCsv, getCsvFilename, selectTopN } from '../lib/export.ts';
-import { canvasToPngBlob, renderRankingImage } from '../lib/exportImage.ts';
-import type { RankedSong } from '../lib/ranking.ts';
+﻿import { useEffect, useRef, useState } from "react";
+import { buildCsv, getCsvFilename, selectTopN } from "../lib/export.ts";
+import { canvasToPngBlob, renderRankingImage } from "../lib/exportImage.ts";
+import type { RankedSong } from "../lib/ranking.ts";
 
 type ExportPanelProps = {
   overallRanked: RankedSong[];
@@ -10,12 +10,12 @@ type ExportPanelProps = {
   onClose: () => void;
 };
 
-type IncludeOption = 'all' | 'filtered';
+type IncludeOption = "all" | "filtered";
 type TopNOption = 10 | 25 | 50;
 
 function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
+  const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   document.body.append(link);
@@ -28,10 +28,17 @@ function todayLabel(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export default function ExportPanel({ overallRanked, displayedRanking, filtersActive, onClose }: ExportPanelProps) {
-  const [include, setInclude] = useState<IncludeOption>(filtersActive ? 'filtered' : 'all');
+export default function ExportPanel({
+  overallRanked,
+  displayedRanking,
+  filtersActive,
+  onClose,
+}: ExportPanelProps) {
+  const [include, setInclude] = useState<IncludeOption>(
+    filtersActive ? "filtered" : "all",
+  );
   const [topN, setTopN] = useState<TopNOption>(10);
-  const [title, setTitle] = useState('My ranking');
+  const [title, setTitle] = useState("My ranking");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -54,7 +61,8 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
     };
   }, []);
 
-  const selectedEntries = include === 'filtered' ? displayedRanking : overallRanked;
+  const selectedEntries =
+    include === "filtered" ? displayedRanking : overallRanked;
   const imageEntries = selectTopN(overallRanked, topN);
 
   const clearPreview = () => {
@@ -69,7 +77,7 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
   const handleDownloadCsv = () => {
     setExportError(null);
     const csv = buildCsv(selectedEntries);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     downloadBlob(getCsvFilename(), blob);
   };
 
@@ -78,7 +86,7 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
     setPreviewBusy(true);
     try {
       const canvas = await renderRankingImage({
-        title: title.trim() || 'My ranking',
+        title: title.trim() || "My ranking",
         dateLabel: todayLabel(),
         entries: imageEntries,
       });
@@ -92,7 +100,8 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
       });
       return url;
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not create image.';
+      const message =
+        error instanceof Error ? error.message : "Could not create image.";
       setExportError(message);
       return null;
     } finally {
@@ -105,7 +114,7 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
     if (!url) {
       return;
     }
-    const link = document.createElement('a');
+    const link = document.createElement("a");
     link.href = url;
     link.download = `music-ranking-${todayLabel()}.png`;
     document.body.append(link);
@@ -119,7 +128,7 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
       tabIndex={-1}
       ref={panelRef}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === "Escape") {
           event.preventDefault();
           onClose();
         }
@@ -128,7 +137,11 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
     >
       <div className="export-panel-header">
         <p className="export-panel-title">Export</p>
-        <button type="button" className="small-button small-button-muted" onClick={onClose}>
+        <button
+          type="button"
+          className="small-button small-button-muted"
+          onClick={onClose}
+        >
           Close
         </button>
       </div>
@@ -141,15 +154,25 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
             <select
               className="filter-select"
               value={include}
-              onChange={(event) => setInclude(event.target.value as IncludeOption)}
+              onChange={(event) =>
+                setInclude(event.target.value as IncludeOption)
+              }
             >
               <option value="all">All rated songs</option>
               <option value="filtered">Current filtered view</option>
             </select>
           </label>
-          <p className="export-note">{selectedEntries.length} {selectedEntries.length === 1 ? 'song' : 'songs'} in CSV.</p>
+          <p className="export-note">
+            {selectedEntries.length}{" "}
+            {selectedEntries.length === 1 ? "song" : "songs"} in CSV.
+          </p>
           <div className="export-actions">
-            <button type="button" className="small-button" onClick={handleDownloadCsv} disabled={selectedEntries.length === 0}>
+            <button
+              type="button"
+              className="small-button"
+              onClick={handleDownloadCsv}
+              disabled={selectedEntries.length === 0}
+            >
               Download CSV
             </button>
           </div>
@@ -185,7 +208,10 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
               }}
             />
           </label>
-          <p className="export-note">{imageEntries.length} {imageEntries.length === 1 ? 'song' : 'songs'} in image.</p>
+          <p className="export-note">
+            {imageEntries.length} {imageEntries.length === 1 ? "song" : "songs"}{" "}
+            in image.
+          </p>
           <div className="export-actions">
             <button
               type="button"
@@ -195,7 +221,7 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
               }}
               disabled={imageEntries.length === 0 || previewBusy}
             >
-              {previewBusy ? 'Preparing...' : 'Preview PNG'}
+              {previewBusy ? "Preparing..." : "Preview PNG"}
             </button>
             <button
               type="button"
@@ -211,12 +237,20 @@ export default function ExportPanel({ overallRanked, displayedRanking, filtersAc
         </div>
       </div>
 
-      {exportError ? <p className="rating-error" role="alert">{exportError}</p> : null}
+      {exportError ? (
+        <p className="rating-error" role="alert">
+          {exportError}
+        </p>
+      ) : null}
 
       {previewUrl ? (
         <div className="export-preview">
           <p className="filter-label">Preview</p>
-          <img src={previewUrl} alt="Ranking export preview" className="export-preview-image" />
+          <img
+            src={previewUrl}
+            alt="Ranking export preview"
+            className="export-preview-image"
+          />
         </div>
       ) : null}
     </div>

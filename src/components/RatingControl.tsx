@@ -1,5 +1,5 @@
-﻿import { useEffect, useId, useRef, useState } from 'react';
-import { parseScoreInput } from '../lib/ratings.ts';
+﻿import { useEffect, useId, useRef, useState } from "react";
+import { parseScoreInput } from "../lib/ratings.ts";
 
 type RatingControlProps = {
   songTitle: string;
@@ -21,7 +21,7 @@ export default function RatingControl({
   onRemove,
 }: RatingControlProps) {
   const [isEditing, setIsEditing] = useState(false);
-  const [draft, setDraft] = useState(score ? String(score) : '75');
+  const [draft, setDraft] = useState(score ? String(score) : "75");
   const [sliderValue, setSliderValue] = useState(score ?? 75);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,14 +45,14 @@ export default function RatingControl({
   const closeEditor = () => {
     setIsEditing(false);
     setError(null);
-    setDraft(score ? String(score) : '75');
+    setDraft(score ? String(score) : "75");
     setSliderValue(score ?? 75);
   };
 
   const commit = () => {
     const parsed = parseScoreInput(draft);
     if (parsed === null) {
-      setError('Enter a whole number from 1 to 100.');
+      setError("Enter a whole number from 1 to 100.");
       return;
     }
     const result = onSave(parsed);
@@ -95,7 +95,9 @@ export default function RatingControl({
     return (
       <div className="rating-control">
         {score !== undefined ? (
-          <span className="score-display" aria-label={`Score ${score}`}>{score}</span>
+          <span className="score-display" aria-label={`Score ${score}`}>
+            {score}
+          </span>
         ) : (
           <span className="rating-blocked">Unavailable</span>
         )}
@@ -123,11 +125,11 @@ export default function RatingControl({
               value={draft}
               onChange={(event) => handleDraftChange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                if (event.key === "Enter") {
                   event.preventDefault();
                   commit();
                 }
-                if (event.key === 'Escape') {
+                if (event.key === "Escape") {
                   event.preventDefault();
                   closeEditor();
                 }
@@ -145,16 +147,28 @@ export default function RatingControl({
               aria-label={`Score slider for ${songTitle}`}
             />
           </div>
-          {error ? <p className="rating-error" role="alert">{error}</p> : null}
+          {error ? (
+            <p className="rating-error" role="alert">
+              {error}
+            </p>
+          ) : null}
           <div className="rating-editor-actions">
             <button type="button" className="small-button" onClick={commit}>
               Save
             </button>
-            <button type="button" className="small-button small-button-muted" onClick={closeEditor}>
+            <button
+              type="button"
+              className="small-button small-button-muted"
+              onClick={closeEditor}
+            >
               Cancel
             </button>
             {score !== undefined ? (
-              <button type="button" className="small-button small-button-danger" onClick={handleRemove}>
+              <button
+                type="button"
+                className="small-button small-button-danger"
+                onClick={handleRemove}
+              >
                 Remove
               </button>
             ) : null}

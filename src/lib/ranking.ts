@@ -1,6 +1,6 @@
-﻿import type { RatedSong } from '../types/rating.ts';
+﻿import type { RatedSong } from "../types/rating.ts";
 
-export type SortOption = 'score' | 'recent' | 'title' | 'artist' | 'year';
+export type SortOption = "score" | "recent" | "title" | "artist" | "year";
 
 export type RankingFilters = {
   genre: string;
@@ -15,14 +15,17 @@ export type RankedSong = {
 };
 
 export const DEFAULT_FILTERS: RankingFilters = {
-  genre: 'all',
-  artist: 'all',
-  decade: 'all',
-  query: '',
+  genre: "all",
+  artist: "all",
+  decade: "all",
+  query: "",
 };
 
 function compareTitle(a: RatedSong, b: RatedSong): number {
-  return a.song.title.localeCompare(b.song.title) || a.song.artist.localeCompare(b.song.artist);
+  return (
+    a.song.title.localeCompare(b.song.title) ||
+    a.song.artist.localeCompare(b.song.artist)
+  );
 }
 
 export function compareByScore(a: RatedSong, b: RatedSong): number {
@@ -65,30 +68,34 @@ export function compareByYear(a: RatedSong, b: RatedSong): number {
   return compareTitle(a, b);
 }
 
-export function sortRatedSongs(songs: RatedSong[], sort: SortOption): RatedSong[] {
+export function sortRatedSongs(
+  songs: RatedSong[],
+  sort: SortOption,
+): RatedSong[] {
   const copy = [...songs];
   switch (sort) {
-    case 'score':
+    case "score":
       return copy.sort(compareByScore);
-    case 'recent':
+    case "recent":
       return copy.sort(compareByRecent);
-    case 'title':
+    case "title":
       return copy.sort(compareByTitle);
-    case 'artist':
+    case "artist":
       return copy.sort(compareByArtist);
-    case 'year':
+    case "year":
       return copy.sort(compareByYear);
   }
 }
 
 export function assignRanks(songs: RatedSong[]): RankedSong[] {
-  const sorted = sortRatedSongs(songs, 'score');
+  const sorted = sortRatedSongs(songs, "score");
   let lastScore: number | null = null;
   let lastRank = 0;
 
   return sorted.map((ratedSong, index) => {
     const position = index + 1;
-    const rank = lastScore !== null && ratedSong.score === lastScore ? lastRank : position;
+    const rank =
+      lastScore !== null && ratedSong.score === lastScore ? lastRank : position;
     lastScore = ratedSong.score;
     lastRank = rank;
     return { ratedSong, rank };
@@ -104,21 +111,30 @@ export function getDecade(year: string): string | null {
   return `${decade}s`;
 }
 
-export function matchesFilters(ratedSong: RatedSong, filters: RankingFilters): boolean {
+export function matchesFilters(
+  ratedSong: RatedSong,
+  filters: RankingFilters,
+): boolean {
   const { song } = ratedSong;
-  if (filters.genre !== 'all' && song.genre !== filters.genre) {
+  if (filters.genre !== "all" && song.genre !== filters.genre) {
     return false;
   }
-  if (filters.artist !== 'all' && song.artist !== filters.artist) {
+  if (filters.artist !== "all" && song.artist !== filters.artist) {
     return false;
   }
-  if (filters.decade !== 'all' && getDecade(song.year) !== filters.decade) {
+  if (filters.decade !== "all" && getDecade(song.year) !== filters.decade) {
     return false;
   }
-  if (filters.query.trim() !== '') {
+  if (filters.query.trim() !== "") {
     const needle = filters.query.trim().toLowerCase();
-    const haystack = [song.title, song.artist, song.album, song.genre, song.year]
-      .join(' ')
+    const haystack = [
+      song.title,
+      song.artist,
+      song.album,
+      song.genre,
+      song.year,
+    ]
+      .join(" ")
       .toLowerCase();
     if (!haystack.includes(needle)) {
       return false;
@@ -127,21 +143,27 @@ export function matchesFilters(ratedSong: RatedSong, filters: RankingFilters): b
   return true;
 }
 
-export function filterRatedSongs(songs: RatedSong[], filters: RankingFilters): RatedSong[] {
+export function filterRatedSongs(
+  songs: RatedSong[],
+  filters: RankingFilters,
+): RatedSong[] {
   return songs.filter((song) => matchesFilters(song, filters));
 }
 
 export function hasActiveFilters(filters: RankingFilters): boolean {
   return (
-    filters.genre !== 'all' ||
-    filters.artist !== 'all' ||
-    filters.decade !== 'all' ||
-    filters.query.trim() !== ''
+    filters.genre !== "all" ||
+    filters.artist !== "all" ||
+    filters.decade !== "all" ||
+    filters.query.trim() !== ""
   );
 }
 
-export function isDefaultView(filters: RankingFilters, sort: SortOption): boolean {
-  return sort === 'score' && !hasActiveFilters(filters);
+export function isDefaultView(
+  filters: RankingFilters,
+  sort: SortOption,
+): boolean {
+  return sort === "score" && !hasActiveFilters(filters);
 }
 
 export function getFilterOptions(songs: RatedSong[]): {
@@ -149,15 +171,19 @@ export function getFilterOptions(songs: RatedSong[]): {
   artists: string[];
   decades: string[];
 } {
-  const genres = [...new Set(songs.map((s) => s.song.genre).filter((v) => v.trim() !== ''))].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const artists = [...new Set(songs.map((s) => s.song.artist).filter((v) => v.trim() !== ''))].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const decades = [...new Set(songs.map((s) => getDecade(s.song.year)).filter((v): v is string => v !== null))].sort(
-    (a, b) => b.localeCompare(a),
-  );
+  const genres = [
+    ...new Set(songs.map((s) => s.song.genre).filter((v) => v.trim() !== "")),
+  ].sort((a, b) => a.localeCompare(b));
+  const artists = [
+    ...new Set(songs.map((s) => s.song.artist).filter((v) => v.trim() !== "")),
+  ].sort((a, b) => a.localeCompare(b));
+  const decades = [
+    ...new Set(
+      songs
+        .map((s) => getDecade(s.song.year))
+        .filter((v): v is string => v !== null),
+    ),
+  ].sort((a, b) => b.localeCompare(a));
   return { genres, artists, decades };
 }
 
@@ -187,7 +213,12 @@ export function getRankingSummary(songs: RatedSong[]): RankingSummary {
   let topGenre: string | null = null;
   let topCount = 0;
   for (const [genre, count] of genreCounts.entries()) {
-    if (count > topCount || (count === topCount && topGenre !== null && genre.localeCompare(topGenre) < 0)) {
+    if (
+      count > topCount ||
+      (count === topCount &&
+        topGenre !== null &&
+        genre.localeCompare(topGenre) < 0)
+    ) {
       topGenre = genre;
       topCount = count;
     }

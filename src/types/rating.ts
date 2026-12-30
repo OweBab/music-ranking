@@ -1,4 +1,4 @@
-﻿import type { Song } from './song.ts';
+﻿import type { Song } from "./song.ts";
 
 export type RatedSong = {
   song: Song;

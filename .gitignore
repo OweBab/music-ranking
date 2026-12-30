@@ -28,3 +28,15 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# Personal/local exports and backups
+*.csv
+*backup*.json
+music-ranking-backup.json
+
+# Screenshots (local/manual)
+screenshots/
+
+# Environment/secrets
+.env
+.env.*
