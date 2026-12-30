@@ -133,6 +133,13 @@ function App() {
     message: string | null;
     progress: string | null;
   }>({ status: "idle", suggestions: [], message: null, progress: null });
+  const [showIntro, setShowIntro] = useState(() => {
+    try {
+      return localStorage.getItem("music-ranking.seen-intro") !== "1";
+    } catch {
+      return false;
+    }
+  });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -787,7 +794,16 @@ function App() {
     <div className="app">
       <header className="top-bar">
         <div className="top-bar-inner top-bar-inner-main">
-          <p className="app-name">Music ranking</p>
+          <div className="app-brand">
+            <img
+              src={import.meta.env.BASE_URL + "logo.svg"}
+              alt=""
+              className="app-logo"
+              width="32"
+              height="32"
+            />
+            <p className="app-name">Music ranking</p>
+          </div>
 
           <div className="tabs" role="tablist" aria-label="Views">
             <button
@@ -822,6 +838,23 @@ function App() {
       </header>
 
       <main className="content">
+        {showIntro ? (
+          <div className="intro-note" role="status">
+            <p className="intro-note-text">
+              Search for songs, rate them from 1 to 100, and build your personal ranking. Scores are saved only on this device.
+            </p>
+            <button
+              type="button"
+              className="small-button small-button-quiet"
+              onClick={() => {
+                try { localStorage.setItem("music-ranking.seen-intro", "1"); } catch { /* ignore */ }
+                setShowIntro(false);
+              }}
+            >
+              Got it
+            </button>
+          </div>
+        ) : null}
         {storageError ? (
           <div
             className="state-block state-block-error storage-error"

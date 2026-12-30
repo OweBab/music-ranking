@@ -1,5 +1,7 @@
 ﻿# Music Ranking
 
+<p><img src="public/logo.svg" alt="Music Ranking logo" width="96" height="96"></p>
+
 A local-first music rating app for searching songs, scoring them from 1 to 100, and building a personal ranking.
 
 Live site: https://owebab.github.io/music-ranking/
