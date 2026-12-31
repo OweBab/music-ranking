@@ -7,6 +7,15 @@ export type DiscoverCandidate = {
   score: number;
   source: "related" | "favourite";
   seedNames: string[];
+  deezerTrack?: {
+    id: number;
+    title: string;
+    artistName: string;
+    preview: string;
+    albumTitle: string;
+    artworkUrl: string;
+    link: string;
+  };
 };
 
 export type SeedArtist = {
