@@ -123,6 +123,11 @@ export default function NowPlayingBar({
         <div className="now-playing-meta">
           <p className="now-playing-title">{song.title}</p>
           <p className="now-playing-artist">{song.artist}</p>
+          {song.appleMusicUrl ? (
+            <a className="apple-link apple-link-compact" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+              Listen on Apple Music
+            </a>
+          ) : null}
         </div>
         <div className="now-playing-controls">
           <button

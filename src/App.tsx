@@ -282,8 +282,10 @@ function App() {
       if (audio.paused) {
         try {
           await audio.play();
-        } catch {
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "Playback blocked";
           setIsPlaying(false);
+          setNotice(`Preview could not play. (${reason})`);
         }
       } else {
         audio.pause();
@@ -294,9 +296,11 @@ function App() {
     audio.pause();
     audio.src = song.previewUrl;
     audio.currentTime = 0;
+    audio.load();
     setActiveSongId(song.id);
     setProgress(0);
     setIsPlaying(false);
+    setNotice(null);
 
     try {
       await audio.play();
@@ -304,7 +308,9 @@ function App() {
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
       }
+      const reason = error instanceof Error ? error.message : "Playback blocked";
       setIsPlaying(false);
+      setNotice(`Preview could not play. (${reason})`);
     }
   };
 

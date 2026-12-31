@@ -36,12 +36,37 @@ export function jsonp<T>(url: string, options: JsonpOptions = {}): Promise<T> {
   });
 }
 
-export async function fetchJsonDirect<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
-  if (!response.ok) {
-    const err = new Error(`Request failed (${response.status}).`);
-    (err as Error & { status?: number }).status = response.status;
-    throw err;
+export async function fetchJsonDirect<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = 10000,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener("abort", onAbort, { once: true });
   }
-  return (await response.json()) as T;
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) {
+      const err = new Error(`Request failed (${response.status}).`);
+      (err as Error & { status?: number }).status = response.status;
+      throw err;
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (controller.signal.aborted) {
+      throw new Error("Request timed out.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

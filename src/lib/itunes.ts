@@ -104,6 +104,8 @@ function toSong(value: unknown): Song | null {
   const releaseDate = value.releaseDate;
   const artworkUrl100 = value.artworkUrl100;
   const previewUrl = value.previewUrl;
+  const trackViewUrl = value.trackViewUrl;
+  const collectionViewUrl = value.collectionViewUrl;
 
   if (typeof trackId !== "number" || !Number.isFinite(trackId)) return null;
   if (typeof trackName !== "string" || !trackName.trim()) return null;
@@ -115,6 +117,13 @@ function toSong(value: unknown): Song | null {
     typeof releaseDate === "string" && releaseDate.length >= 4
       ? releaseDate.slice(0, 4)
       : "";
+
+  const appleMusicUrl =
+    typeof trackViewUrl === "string" && trackViewUrl.trim()
+      ? trackViewUrl
+      : typeof collectionViewUrl === "string" && collectionViewUrl.trim()
+        ? collectionViewUrl
+        : undefined;
 
   return {
     id: trackId,
@@ -131,6 +140,7 @@ function toSong(value: unknown): Song | null {
       typeof previewUrl === "string" && previewUrl.trim()
         ? previewUrl
         : undefined,
+    appleMusicUrl,
   };
 }
 
@@ -170,25 +180,28 @@ export async function searchSongs(
     let payload: unknown;
     try {
       if (import.meta.env.DEV) {
-        payload = await fetchJsonDirect<unknown>(devUrl, signal);
+        payload = await fetchJsonDirect<unknown>(devUrl, signal, 10000);
       } else {
         try {
-          payload = await fetchJsonDirect<unknown>(directUrl, signal);
+          payload = await fetchJsonDirect<unknown>(directUrl, signal, 5000);
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") throw error;
-          // Fallback to JSONP for environments where CORS blocks direct fetch.
-          payload = await jsonp<unknown>(directUrl, { timeoutMs: 10000, callbackParam: "callback" });
+          if (signal?.aborted) throw error;
+          // Fallback to JSONP for environments where CORS blocks/fails or the request hangs.
+          payload = await jsonp<unknown>(directUrl, { timeoutMs: 5000, callbackParam: "callback" });
         }
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") throw error;
+      if (signal?.aborted) throw error;
       if (error instanceof ItunesApiError) throw error;
-      const message = error instanceof Error ? error.message : "";
+      const message = error instanceof Error ? error.message : "Unknown error";
       const status = (error as { status?: number } | null)?.status;
       if (message.includes("Request failed")) {
-        throw new ItunesApiError("The search service is unavailable right now. Please try again.", typeof status === 'number' ? status : undefined);
+        const detail = typeof status === "number" ? `HTTP ${status}` : message;
+        throw new ItunesApiError(`The search service is unavailable right now. (${detail})`, typeof status === "number" ? status : undefined);
       }
-      throw new Error("Could not reach the search service. Check your connection and try again.");
+      throw new Error(`Could not reach the search service. (${message})`);
     }
 
     const songs = parseSongs(payload);

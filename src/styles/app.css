@@ -1783,3 +1783,14 @@ ul {
     font-size: 16px;
   }
 }
+
+.apple-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.6875rem;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.apple-link:hover { color: var(--text); }
+.apple-link-compact { margin-top: 2px; white-space: nowrap; }

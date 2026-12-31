@@ -76,6 +76,11 @@ export default function SongRow({
             </span>
             <span>{formatYear(song.year)}</span>
           </p>
+          {song.appleMusicUrl ? (
+            <a className="apple-link" href={song.appleMusicUrl} target="_blank" rel="noopener noreferrer">
+              Listen on Apple Music
+            </a>
+          ) : null}
         </div>
 
         <div className="song-actions">

@@ -7,4 +7,5 @@
   year: string;
   artworkUrl: string;
   previewUrl?: string;
+  appleMusicUrl?: string;
 };
