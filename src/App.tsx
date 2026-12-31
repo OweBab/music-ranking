@@ -131,7 +131,8 @@ function App() {
     suggestions: DiscoverSuggestion[];
     message: string | null;
     progress: string | null;
-  }>({ status: "idle", suggestions: [], message: null, progress: null });
+    details: string | null;
+  }>({ status: "idle", suggestions: [], message: null, progress: null, details: null });
   const [showIntro, setShowIntro] = useState(() => {
     try {
       return localStorage.getItem("music-ranking.seen-intro") !== "1";
@@ -467,14 +468,14 @@ function App() {
   const handleGenerateDiscover = async () => {
     const rated = Object.values(ratingsStore.ratings);
     if (rated.length < 5) {
-      setDiscoverState({ status: "idle", suggestions: [], message: "Rate at least 5 songs to get suggestions.", progress: null });
+      setDiscoverState({ status: "idle", suggestions: [], message: "Rate at least 5 songs to get suggestions.", progress: null, details: null });
       return;
     }
 
     const deadline = Date.now() + 30000;
     const timedOut = () => Date.now() > deadline;
 
-    setDiscoverState({ status: "loading", suggestions: [], message: null, progress: "Finding artists..." });
+    setDiscoverState({ status: "loading", suggestions: [], message: null, progress: "Finding artists...", details: null });
 
     try {
       const seeds = buildSeedArtists(rated);
@@ -511,6 +512,7 @@ function App() {
       };
 
       const logs: Array<Record<string, unknown>> = [];
+      const detailLines: string[] = [];
 
       for (const seed of positiveSeeds) {
         if (timedOut()) break;
@@ -519,7 +521,12 @@ function App() {
           setDiscoverState((prev) => ({ ...prev, progress: `Finding artists like ${seed.name}...` }));
           const artist = await searchArtist(seed.name);
           log.artistMatch = artist ? { id: artist.id, name: artist.name } : null;
-          if (!artist) { logs.push(log); continue; }
+          if (!artist) {
+            detailLines.push(`Artist "${seed.name}": no Deezer match found (search returned empty or no close match).`);
+            logs.push(log);
+            continue;
+          }
+          detailLines.push(`Artist "${seed.name}": matched Deezer "${artist.name}" (id ${artist.id}).`);
           if (timedOut()) { logs.push(log); break; }
           setDiscoverState((prev) => ({ ...prev, progress: `Checking ${artist.name}...` }));
 
@@ -531,13 +538,22 @@ function App() {
           const topTracks = topResult.status === "fulfilled" ? topResult.value : [];
           log.relatedCount = related.length;
           log.topTrackCount = topTracks.length;
-          if (relatedResult.status === "rejected" || topResult.status === "rejected") {
-            const err = (relatedResult.status === "rejected" ? relatedResult.reason : (topResult as PromiseRejectedResult).reason);
-            const msg = err instanceof Error ? err.message : "request failed";
+          if (relatedResult.status === "rejected") {
+            const msg = relatedResult.reason instanceof Error ? relatedResult.reason.message : String(relatedResult.reason);
+            detailLines.push(`  related for "${artist.name}": ERROR ${msg}`);
             deezerFailureReason = msg;
-            // don't mark total failure if one side succeeded
-            if (relatedResult.status === "rejected" && topResult.status === "rejected") deezerRequestFailed = true;
-            log.error = msg;
+          } else {
+            detailLines.push(`  related for "${artist.name}": ${related.length} artists`);
+          }
+          if (topResult.status === "rejected") {
+            const msg = topResult.reason instanceof Error ? topResult.reason.message : String(topResult.reason);
+            detailLines.push(`  top tracks for "${artist.name}": ERROR ${msg}`);
+            deezerFailureReason = msg;
+          } else {
+            detailLines.push(`  top tracks for "${artist.name}": ${topTracks.length} tracks`);
+          }
+          if (relatedResult.status === "rejected" && topResult.status === "rejected") {
+            deezerRequestFailed = true;
           }
 
           for (const track of topTracks) addTrackCandidate(track, "favourite", seed.name, seed.score);
@@ -562,12 +578,14 @@ function App() {
           deezerRequestFailed = true;
           deezerFailureReason = err instanceof Error ? err.message : "request failed";
           log.error = deezerFailureReason;
+          detailLines.push(`Artist "${seed.name}": ERROR ${deezerFailureReason}`);
           logs.push(log);
           console.warn("[discover] seed failed", log);
         }
       }
 
-      console.info("[discover] summary", { seeds: positiveSeeds.length, totalFetched, candidates: candidates.length, filteredDuplicate, filteredNegative, filteredBlocked, deezerRequestFailed, deezerFailureReason, logs });
+      const details = detailLines.join("\n") + `\nSummary: fetched=${totalFetched}, candidates=${candidates.length}, filtered_blocked=${filteredBlocked}, filtered_duplicate=${filteredDuplicate}, filtered_negative=${filteredNegative}, deezerFailed=${deezerRequestFailed}, reason=${deezerFailureReason ?? "none"}`;
+      console.info("[discover] summary", { seeds: positiveSeeds.length, totalFetched, candidates: candidates.length, filteredDuplicate, filteredNegative, filteredBlocked, deezerRequestFailed, deezerFailureReason, logs, details });
 
       if (candidates.length === 0) {
         const reason = deezerRequestFailed
@@ -578,6 +596,7 @@ function App() {
           suggestions: [],
           message: `Could not build suggestions. ${reason}`,
           progress: null,
+          details,
         });
         return;
       }
@@ -610,6 +629,7 @@ function App() {
           suggestions: [],
           message: `Could not build suggestions. Everything was filtered out. (Fetched ${totalFetched}, filtered: ${filteredBlocked} already rated/skipped, ${filteredDuplicate} duplicates, ${filteredNegative} disliked artists.)`,
           progress: null,
+          details,
         });
         return;
       }
@@ -618,7 +638,7 @@ function App() {
         ? `Some Deezer requests failed (${deezerFailureReason ?? "network error"}). Showing available suggestions.`
         : (timedOut() ? "Stopped after 30 seconds. Showing available suggestions." : null);
 
-      setDiscoverState({ status: "ready", suggestions: deduped, message: msg, progress: null });
+      setDiscoverState({ status: "ready", suggestions: deduped, message: msg, progress: null, details: null });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not load suggestions.";
       setDiscoverState((prev) => ({
@@ -626,6 +646,7 @@ function App() {
         suggestions: prev.suggestions,
         message: prev.suggestions.length > 0 ? `Showing ${prev.suggestions.length} suggestions. ${message}` : `Could not load suggestions. ${message}`,
         progress: null,
+        details: prev.details ?? message,
       }));
     }
   };

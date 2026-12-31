@@ -1,7 +1,8 @@
 import { createThrottledQueue } from "./throttle.ts";
 import { fetchJsonDirect, jsonp } from "./http.ts";
 
-const CACHE_KEY = "music-ranking.deezer-cache.v1";
+const CACHE_KEY = "music-ranking.deezer-cache.v2";
+const CACHE_CLEAR_KEY = "music-ranking.deezer-cache-cleared.v2";
 const TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 type CacheEntry<T> = { value: T; savedAt: number };
@@ -29,6 +30,22 @@ function saveCache() {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ version: 1, entries }));
   } catch { /* ignore */ }
 }
+function clearOldDeezerCachesOnce() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    if (localStorage.getItem(CACHE_CLEAR_KEY) === "1") return;
+    // Remove old/bad cache keys (they may contain cached error/empty responses).
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith("music-ranking.deezer-cache") && k !== CACHE_KEY) keysToRemove.push(k);
+    }
+    for (const k of keysToRemove) localStorage.removeItem(k);
+    localStorage.setItem(CACHE_CLEAR_KEY, "1");
+  } catch { /* ignore */ }
+}
+clearOldDeezerCachesOnce();
 loadCache();
 
 function getCached<T>(key: string): T | null {
@@ -42,13 +59,48 @@ function setCached<T>(key: string, value: T): void {
   saveCache();
 }
 
+function extractDeezerError(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const err = (data as { error?: unknown }).error;
+  if (!err || typeof err !== "object") return null;
+  const e = err as { message?: unknown; type?: unknown; code?: unknown };
+  const message = typeof e.message === "string" ? e.message : "Unknown Deezer error";
+  const type = typeof e.type === "string" ? e.type : "Error";
+  const code = typeof e.code === "number" ? e.code : undefined;
+  return code !== undefined ? `${type} (${code}): ${message}` : `${type}: ${message}`;
+}
+
+function hasUsefulData(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false;
+  if ((data as { error?: unknown }).error) return false;
+  const d = data as { data?: unknown; id?: unknown };
+  if (Array.isArray(d.data)) return d.data.length > 0;
+  // single-object responses (track/artist)
+  if (typeof d.id === "number") return true;
+  return false;
+}
+
 async function fetchJson<T>(path: string, options?: { cache?: boolean }): Promise<T> {
   const useCache = options?.cache !== false;
   const cached = useCache ? getCached<T>(path) : null;
-  if (cached) return cached;
+  if (cached) {
+    const cachedErr = extractDeezerError(cached);
+    if (cachedErr) {
+      cache.delete(path);
+    } else {
+      return cached;
+    }
+  }
   return deezerQueue(async () => {
     const cached2 = useCache ? getCached<T>(path) : null;
-    if (cached2) return cached2;
+    if (cached2) {
+      const cachedErr = extractDeezerError(cached2);
+      if (cachedErr) {
+        cache.delete(path);
+      } else {
+        return cached2;
+      }
+    }
     let data: T;
     if (import.meta.env.DEV) {
       data = await fetchJsonDirect<T>(path, undefined, 10000);
@@ -58,7 +110,13 @@ async function fetchJson<T>(path: string, options?: { cache?: boolean }): Promis
       const url = `${direct}${sep}output=jsonp`;
       data = await jsonp<T>(url, { timeoutMs: 10000, callbackParam: "callback" });
     }
-    if (useCache) setCached(path, data);
+    const err = extractDeezerError(data);
+    if (err) {
+      console.warn("[discover] deezer error response", { path, err, data });
+      throw new Error(`Deezer API error: ${err}`);
+    }
+    // Never cache empty/error responses. Cache only useful data.
+    if (useCache && hasUsefulData(data)) setCached(path, data);
     return data;
   });
 }

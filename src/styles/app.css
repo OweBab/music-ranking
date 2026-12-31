@@ -1794,3 +1794,7 @@ ul {
 }
 .apple-link:hover { color: var(--text); }
 .apple-link-compact { margin-top: 2px; white-space: nowrap; }
+
+.discover-details { margin-top: 12px; }
+.discover-details-summary { cursor: pointer; font-size: 0.8125rem; color: var(--muted); }
+.discover-details-pre { margin: 8px 0; padding: 8px; border: 1px solid var(--border-light); background: #fbf9f6; font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
