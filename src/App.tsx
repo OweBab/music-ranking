@@ -465,33 +465,28 @@ function App() {
       return;
     }
 
+    const deadline = Date.now() + 30000;
+    const timedOut = () => Date.now() > deadline;
+    const remainingMs = () => Math.max(0, deadline - Date.now());
+
     setDiscoverState({
       status: "loading",
       suggestions: [],
       message: null,
       progress: "Finding artists...",
     });
+
     try {
       const seeds = buildSeedArtists(rated);
-      const positiveSeeds = getPositiveSeeds(seeds);
+      const positiveSeeds = getPositiveSeeds(seeds).slice(0, 5);
       const negativeArtists = getNegativeArtistNames(seeds);
-      const preferredGenres = new Set(
-        seeds.flatMap((s) => s.genres).filter(Boolean),
-      );
-      const preferredDecades = new Set(
-        seeds.flatMap((s) => s.decades).filter(Boolean),
-      );
-      const ratedNames = rated.map((r) => ({
-        title: r.song.title,
-        artist: r.song.artist,
-      }));
-      const skippedNames = Object.values(skipStore.skips).map((s) => ({
-        title: s.title,
-        artist: s.artist,
-      }));
+      const ratedNames = rated.map((r) => ({ title: r.song.title, artist: r.song.artist }));
+      const skippedNames = Object.values(skipStore.skips).map((s) => ({ title: s.title, artist: s.artist }));
 
       const candidates: DiscoverCandidate[] = [];
       const seenCandidateKeys = new Set<string>();
+      let deezerError: string | null = null;
+      let appleError: string | null = null;
 
       const addCandidate = (candidate: DiscoverCandidate) => {
         const key = `${candidate.artist.toLowerCase()}::${candidate.title.toLowerCase()}`;
@@ -503,61 +498,70 @@ function App() {
       };
 
       for (const seed of positiveSeeds) {
-        const artist = await searchArtist(seed.name);
-        if (!artist) continue;
-        setDiscoverState((prev) => ({
-          ...prev,
-          progress: `Checking ${artist.name}...`,
-        }));
-        const [related, topTracks] = await Promise.all([
-          getArtistRelated(artist.id),
-          getArtistTopTracks(artist.id),
-        ]);
-        for (const track of topTracks) {
-          addCandidate({
-            title: track.title,
-            artist: seed.name,
-            reason: buildReason(seed.name, seed.score, "favourite"),
-            score: scoreCandidate({
-              seedScore: seed.score,
-              seedCount: 1,
-              source: "favourite",
-              genreMatch: seed.genres.length > 0,
-              decadeMatch: seed.decades.length > 0,
-            }),
-            source: "favourite",
-            seedNames: [seed.name],
-          });
-        }
-        for (const relatedArtist of related.slice(0, 4)) {
-          if (negativeArtists.has(relatedArtist.name.toLowerCase().trim()))
-            continue;
-          const relatedTracks = await getArtistTopTracks(relatedArtist.id);
-          for (const track of relatedTracks.slice(0, 4)) {
-            const genreMatch =
-              preferredGenres.size === 0
-                ? false
-                : [...preferredGenres].some((g) => g.length > 0);
-            const decadeMatch =
-              preferredDecades.size === 0
-                ? false
-                : [...preferredDecades].some((d) => d.length > 0);
+        if (timedOut()) break;
+        try {
+          setDiscoverState((prev) => ({ ...prev, progress: `Finding artists like ${seed.name}...` }));
+          const artist = await searchArtist(seed.name);
+          if (!artist) continue;
+          if (timedOut()) break;
+          setDiscoverState((prev) => ({ ...prev, progress: `Checking ${artist.name}...` }));
+
+          const [relatedResult, topResult] = await Promise.allSettled([
+            getArtistRelated(artist.id),
+            getArtistTopTracks(artist.id),
+          ]);
+          const related = relatedResult.status === "fulfilled" ? relatedResult.value : [];
+          const topTracks = topResult.status === "fulfilled" ? topResult.value : [];
+          if (relatedResult.status === "rejected" && topResult.status === "rejected") {
+            const reason = topResult.reason instanceof Error ? topResult.reason.message : "request failed";
+            deezerError = `Deezer request failed (${reason}).`;
+          }
+
+          for (const track of topTracks) {
             addCandidate({
               title: track.title,
-              artist: relatedArtist.name,
-              reason: buildReason(seed.name, seed.score, "related"),
-              score: scoreCandidate({
-                seedScore: seed.score,
-                seedCount: 1,
-                source: "related",
-                genreMatch,
-                decadeMatch,
-              }),
-              source: "related",
+              artist: seed.name,
+              reason: buildReason(seed.name, seed.score, "favourite"),
+              score: scoreCandidate({ seedScore: seed.score, seedCount: 1, source: "favourite", genreMatch: seed.genres.length > 0, decadeMatch: seed.decades.length > 0 }),
+              source: "favourite",
               seedNames: [seed.name],
             });
           }
+
+          for (const relatedArtist of related.slice(0, 3)) {
+            if (timedOut()) break;
+            if (negativeArtists.has(relatedArtist.name.toLowerCase().trim())) continue;
+            try {
+              const relatedTracks = await getArtistTopTracks(relatedArtist.id);
+              for (const track of relatedTracks.slice(0, 4)) {
+                addCandidate({
+                  title: track.title,
+                  artist: relatedArtist.name,
+                  reason: buildReason(seed.name, seed.score, "related"),
+                  score: scoreCandidate({ seedScore: seed.score, seedCount: 1, source: "related", genreMatch: false, decadeMatch: false }),
+                  source: "related",
+                  seedNames: [seed.name],
+                });
+              }
+            } catch (err) {
+              deezerError = `Deezer request failed (${err instanceof Error ? err.message : "request failed"}).`;
+            }
+          }
+        } catch (err) {
+          deezerError = `Deezer request failed (${err instanceof Error ? err.message : "request failed"}).`;
+          // continue with other seeds
         }
+      }
+
+      if (candidates.length === 0) {
+        const reason = deezerError ?? "No candidate songs were found from your ratings.";
+        setDiscoverState({
+          status: "error",
+          suggestions: [],
+          message: `Could not build suggestions (Deezer). ${reason}`,
+          progress: null,
+        });
+        return;
       }
 
       const batchCandidates = pickBatch(candidates, 20);
@@ -565,29 +569,26 @@ function App() {
 
       for (const candidate of batchCandidates) {
         if (suggestions.length >= 10) break;
+        if (timedOut()) {
+          appleError = appleError ?? "Stopped after 30 seconds.";
+          break;
+        }
         setDiscoverState((prev) => ({
           ...prev,
           status: prev.suggestions.length > 0 ? "ready" : "loading",
-          progress: `Matching ${suggestions.length + 1} of 10...`,
+          message: prev.suggestions.length > 0 ? prev.message : null,
+          progress: `Matching ${suggestions.length + 1} of 10 (Apple Music)...`,
         }));
         try {
           let match = getCachedItunesMatch(candidate.artist, candidate.title);
           if (match === undefined) {
-            const matches = await searchSongsThrottled(
-              `${candidate.artist} ${candidate.title}`,
-            );
-            match =
-              matches.find((song) => titleArtistMatch(song, candidate)) ?? null;
+            const matches = await searchSongsThrottled(`${candidate.artist} ${candidate.title}`);
+            match = matches.find((song) => titleArtistMatch(song, candidate)) ?? null;
             setCachedItunesMatch(candidate.artist, candidate.title, match);
           }
           if (!match) continue;
           if (isBlockedSuggestion(match, ratedNames, skippedNames)) continue;
-          if (
-            suggestions.some(
-              (s) => s.song.id === match.id || titleArtistMatch(s.song, match),
-            )
-          )
-            continue;
+          if (suggestions.some((s) => s.song.id === match.id || titleArtistMatch(s.song, match))) continue;
           suggestions.push({ song: match, reason: candidate.reason });
           setDiscoverState({
             status: "ready",
@@ -596,79 +597,65 @@ function App() {
             progress: `Found ${suggestions.length} of 10...`,
           });
         } catch (err) {
-          if (
-            err instanceof ItunesApiError &&
-            (err.status === 403 || err.status === 429)
-          ) {
+          const msg = err instanceof Error ? err.message : "request failed";
+          const status = (err as { status?: number } | null)?.status;
+          if (err instanceof ItunesApiError && (status === 403 || status === 429)) {
+            appleError = `Apple Music rate limit hit (${status}).`;
+            if (remainingMs() < 6000) break;
             setDiscoverState((prev) => ({
               ...prev,
               status: prev.suggestions.length > 0 ? "ready" : "loading",
               message: null,
-              progress: `Rate limit hit. Waiting 15s, then retrying (${suggestions.length} of 10 found)...`,
+              progress: `Apple Music rate limit. Waiting, then retrying (${suggestions.length} of 10 found)...`,
             }));
-            await new Promise((r) => setTimeout(r, 15000));
+            await new Promise((r) => setTimeout(r, Math.min(5000, remainingMs())));
+            if (timedOut()) break;
             try {
-              const matches = await searchSongsThrottled(
-                `${candidate.artist} ${candidate.title}`,
-              );
-              const match =
-                matches.find((song) => titleArtistMatch(song, candidate)) ??
-                null;
-              if (
-                match &&
-                !isBlockedSuggestion(match, ratedNames, skippedNames) &&
-                !suggestions.some(
-                  (s) =>
-                    s.song.id === match.id || titleArtistMatch(s.song, match),
-                )
-              ) {
+              const matches = await searchSongsThrottled(`${candidate.artist} ${candidate.title}`);
+              const match = matches.find((song) => titleArtistMatch(song, candidate)) ?? null;
+              if (match && !isBlockedSuggestion(match, ratedNames, skippedNames) && !suggestions.some((s) => s.song.id === match.id || titleArtistMatch(s.song, match))) {
                 suggestions.push({ song: match, reason: candidate.reason });
-                setDiscoverState({
-                  status: "ready",
-                  suggestions: [...suggestions],
-                  message: null,
-                  progress: `Found ${suggestions.length} of 10...`,
-                });
+                setDiscoverState({ status: "ready", suggestions: [...suggestions], message: null, progress: `Found ${suggestions.length} of 10...` });
               }
             } catch {
-              /* continue */
+              /* keep going */
             }
+          } else {
+            appleError = `Apple Music matching failed (${msg}).`;
+            // continue trying remaining candidates unless we're out of time
           }
         }
       }
 
       if (suggestions.length === 0) {
+        const reason = appleError ?? deezerError ?? "No matches were found.";
+        const step = appleError ? "Apple Music matching" : deezerError ? "Deezer" : "matching";
         setDiscoverState({
           status: "error",
           suggestions: [],
-          message: "No suggestions could be matched right now. Try again.",
+          message: `Could not load suggestions (${step}). ${reason} Try again.`,
           progress: null,
         });
         return;
       }
 
+      const partialMessage = suggestions.length < 10
+        ? (appleError ? `Showing ${suggestions.length} suggestions. ${appleError}` : (timedOut() ? `Showing ${suggestions.length} suggestions (stopped after 30 seconds).` : null))
+        : null;
       setDiscoverState({
         status: "ready",
         suggestions,
-        message: null,
+        message: partialMessage,
         progress: null,
       });
+
+      // Prefetch next batch matches in background (best-effort, no UI errors)
       void (async () => {
         try {
-          for (const candidate of batchCandidates.slice(
-            suggestions.length,
-            suggestions.length + 8,
-          )) {
-            if (
-              getCachedItunesMatch(candidate.artist, candidate.title) !==
-              undefined
-            )
-              continue;
-            const matches = await searchSongsThrottled(
-              `${candidate.artist} ${candidate.title}`,
-            );
-            const match =
-              matches.find((song) => titleArtistMatch(song, candidate)) ?? null;
+          for (const candidate of batchCandidates.slice(suggestions.length, suggestions.length + 6)) {
+            if (getCachedItunesMatch(candidate.artist, candidate.title) !== undefined) continue;
+            const matches = await searchSongsThrottled(`${candidate.artist} ${candidate.title}`);
+            const match = matches.find((song) => titleArtistMatch(song, candidate)) ?? null;
             setCachedItunesMatch(candidate.artist, candidate.title, match);
           }
         } catch {
@@ -676,12 +663,13 @@ function App() {
         }
       })();
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Could not load suggestions.";
+      const message = error instanceof Error ? error.message : "Could not load suggestions.";
       setDiscoverState((prev) => ({
         status: prev.suggestions.length > 0 ? "ready" : "error",
         suggestions: prev.suggestions,
-        message: prev.suggestions.length > 0 ? null : message,
+        message: prev.suggestions.length > 0
+          ? `Showing ${prev.suggestions.length} suggestions. ${message}`
+          : `Could not load suggestions. ${message}`,
         progress: null,
       }));
     }

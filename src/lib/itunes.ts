@@ -187,6 +187,10 @@ export async function searchSongs(
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") throw error;
           if (signal?.aborted) throw error;
+          const status = (error as { status?: number } | null)?.status;
+          if (status === 403 || status === 429) {
+            throw new ItunesApiError(`Apple Music rate limit (${status}).`, status);
+          }
           // Fallback to JSONP for environments where CORS blocks/fails or the request hangs.
           payload = await jsonp<unknown>(directUrl, { timeoutMs: 5000, callbackParam: "callback" });
         }
@@ -234,6 +238,13 @@ function matchKey(artist: string, title: string): string {
   return `${artist.toLowerCase().trim()}::${title.toLowerCase().trim()}`;
 }
 
+function isValidCachedSong(value: unknown): value is Song | null {
+  if (value === null) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.id === "number" && typeof v.title === "string" && typeof v.artist === "string";
+}
+
 export function getCachedItunesMatch(
   artist: string,
   title: string,
@@ -241,6 +252,10 @@ export function getCachedItunesMatch(
   const entry = matchCache.get(matchKey(artist, title));
   if (!entry) return undefined;
   if (Date.now() - entry.savedAt > MATCH_TTL_MS) {
+    matchCache.delete(matchKey(artist, title));
+    return undefined;
+  }
+  if (!isValidCachedSong(entry.song)) {
     matchCache.delete(matchKey(artist, title));
     return undefined;
   }
